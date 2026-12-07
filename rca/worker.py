@@ -16,7 +16,7 @@ from itertools import groupby
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
-from .domain import AnomalyResult, DependencyEdge, FeatureBucket, Incident
+from .domain import AnomalyResult, CandidateRanking, DependencyEdge, FeatureBucket, Incident
 from .entities import EntityRoles
 from .features import StreamingAnomalyScorer, aggregate_feature_buckets, floor_time
 from .graph import DirectedDependencyGraph, build_dependency_edges
@@ -27,6 +27,7 @@ from .online_ranking import (
     online_candidate_record,
 )
 from .ranking import HeuristicRootCauseRanker
+from .runbooks import latency_anomaly, matching_fault_classes
 
 LOGGER = logging.getLogger("rca.worker")
 TERMINAL_RUN_STATUSES = frozenset({"completed", "failed"})
@@ -306,6 +307,7 @@ class RCAWorker:
                             incident,
                             decision.rankings,
                             abstained=decision.abstained,
+                            bucket_seconds=self.settings.bucket_seconds,
 )
             connection.commit()
             return len(processed_times)
@@ -613,6 +615,7 @@ class RCAWorker:
             spans = cursor.fetchall()
             cursor.execute(
                 """SELECT service_name,metric_name,metric_type,time_unix,value,count,sum,min,max,
+                          raw #>> '{metric,unit}' AS metric_unit,
                           attributes,resource_attributes,run_id,observed_at
                    FROM metric_points
                    WHERE COALESCE(time_unix, observed_at) >= %s
@@ -712,11 +715,19 @@ class RCAWorker:
             )
         return incident
 
-    def _replace_rankings(self, connection: Any, incident: Incident, rankings: Iterable[Any],*,abstained: bool = False,) -> None:
+    def _replace_rankings(
+        self,
+        connection: Any,
+        incident: Incident,
+        rankings: Iterable[CandidateRanking],
+        *,
+        abstained: bool = False,
+        bucket_seconds: int = 10,
+    ) -> None:
         with connection.cursor() as cursor:
             cursor.execute("DELETE FROM evidence_items WHERE incident_id=%s", (incident.id,))
             cursor.execute("DELETE FROM candidate_rankings WHERE incident_id=%s", (incident.id,))
-            inserted: list[tuple[Any, int]] = []
+            inserted: list[tuple[CandidateRanking, int]] = []
             for ranking in rankings:
                 if ranking.model_version.startswith("dowhy-gcm-"):
                     # External attributions are not heuristic candidate scores
@@ -753,52 +764,105 @@ class RCAWorker:
                             evidence.contribution, _json(evidence.details),
                         ),
                     )
-            self._write_recommendation(cursor, incident, inserted, abstained=abstained)
+            self._write_recommendation(
+                cursor, incident, inserted, abstained=abstained, bucket_seconds=bucket_seconds,
+            )
 
     @staticmethod
     def _write_recommendation(
         cursor: Any,
         incident: Incident,
-        inserted: Sequence[tuple[Any, int]],
+        inserted: Sequence[tuple[CandidateRanking, int]],
         *,
         abstained: bool = False,
+        bucket_seconds: int = 10,
     ) -> None:
-        # An inconclusive diagnosis should not receive
-        # a cause-specific runbook recommendation.
-        if abstained:
+        # The read model supplies incident-level guidance from the abstention row.
+        if abstained or any(
+            ranking.entity_type == "system" and ranking.entity_id == "inconclusive"
+            for ranking, _ in inserted
+        ):
             return
-
-        actionable = next(
-            ((ranking, candidate_id) for ranking, candidate_id in inserted if ranking.entity_id != "inconclusive"),
-            None,
-        )
-        if actionable is None:
+        if not inserted:
             return
-        ranking, candidate_id = actionable
-        runbook_entity_type = {
-            "dependency_edge": "edge",
-            "service": "service",
-        }.get(ranking.entity_type, ranking.entity_type)
+        ranking, candidate_id = min(inserted, key=lambda item: item[0].rank)
+        runbook_entity_type = "edge" if ranking.entity_type == "dependency_edge" else ranking.entity_type
+        fault_classes = matching_fault_classes(ranking)
+        observation = None
+        window = timedelta(seconds=bucket_seconds)
+        if fault_classes[0] == "service_latency" and not ranking.model_version.startswith("dowhy-gcm-"):
+            latency = latency_anomaly(ranking, frozenset({"latency_ms_p95"}))
+            if latency is not None:
+                # Only recent histogram intervals can put a collection action near
+                # the latency anomaly. A cumulative maximum may be from hours ago.
+                cursor.execute(
+                    """SELECT time_unix, max AS value FROM metric_points
+                       WHERE service_name=%s AND metric_name='jvm.gc.duration'
+                         AND run_id IS NOT DISTINCT FROM %s AND time_unix >= %s
+                         AND time_unix < %s AND start_time >= %s
+                         AND metric_type IN ('histogram', 'exponential_histogram') AND count > 0
+                         AND raw #>> '{metric,unit}' = 's' AND max >= 0.1
+                         AND max <= EXTRACT(EPOCH FROM time_unix - start_time)
+                       ORDER BY max DESC, time_unix DESC, id LIMIT 1""",
+                    (ranking.entity_id, incident.run_id, latency.occurred_at,
+                     latency.occurred_at + window, max(incident.started_at, latency.occurred_at - window)),
+                )
+                observation = cursor.fetchone()
+                if observation:
+                    fault_classes = ("garbage_collection_pause", *fault_classes)
+                    signal = "jvm.gc.duration"
+                    observation_summary = "Maximum measured JVM collection duration in seconds"
+                    observed = f"A {observation['value']:.3g} s JVM collection action was observed near the p95 anomaly."
+        elif ranking.entity_type == "database" and ranking.fault_class == "database_lock":
+            latency = latency_anomaly(ranking)
+            if latency is not None:
+                cursor.execute(
+                    """SELECT time_unix, NULL::double precision AS value FROM log_records
+                       WHERE service_name=%s AND run_id IS NOT DISTINCT FROM %s
+                         AND time_unix >= %s AND time_unix < %s
+                         AND raw->>'event_name' = 'db.server.query_sample'
+                         AND attributes->>'db.system.name' = 'postgresql'
+                         AND attributes->>'postgresql.wait_event_type' = 'Lock'
+                       ORDER BY time_unix DESC, id DESC LIMIT 1""",
+                    (ranking.entity_id, incident.run_id, latency.occurred_at, latency.occurred_at + window),
+                )
+                observation = cursor.fetchone()
+                if observation:
+                    fault_classes = ("database_lock", *fault_classes)
+                    signal = "postgresql.wait_event_type"
+                    observation_summary = "PostgreSQL query sample reported a lock wait"
+                    observed = f"{observation_summary} in the latency anomaly window."
         cursor.execute(
-            """SELECT id, title, entity_type FROM runbooks
-               WHERE enabled=true AND fault_class=%s
-               ORDER BY CASE WHEN entity_type=%s THEN 0 WHEN entity_type='any' THEN 1 ELSE 2 END,
-                        version DESC
+            """SELECT id, title, entity_type, fault_class FROM runbooks
+               WHERE enabled AND fault_class = ANY(%s::text[]) AND entity_type IN (%s, 'any')
+               ORDER BY array_position(%s::text[], fault_class), entity_type = %s DESC,
+                        version DESC, runbook_key
                LIMIT 1""",
-            (ranking.fault_class, runbook_entity_type),
+            (list(fault_classes), runbook_entity_type, list(fault_classes), runbook_entity_type),
         )
         runbook = cursor.fetchone()
         if not runbook:
             return
-        measure = (
-            f"attribution score={ranking.score:.3f} (not a probability)"
-            if ranking.probability is None
-            else f"probability={ranking.probability:.3f}"
-        )
+        if ranking.model_version.startswith("dowhy-gcm-"):
+            measure = f"attribution score={ranking.score:.3f} (not a probability)"
+        elif ranking.probability is None:
+            measure = f"ranking score={ranking.score:.3f}"
+        else:
+            measure = f"probability={ranking.probability:.3f}"
         rationale = (
             f"Selected {runbook['title']} for rank-{ranking.rank} {ranking.entity_type} "
             f"{ranking.entity_id}; class={ranking.fault_class}, {measure}."
         )
+        if observation and runbook["fault_class"] == fault_classes[0]:
+            rationale += f" {observed}"
+            cursor.execute(
+                """INSERT INTO evidence_items
+                   (incident_id,candidate_id,evidence_type,entity_id,occurred_at,signal_name,
+                    value,summary)
+                   VALUES (%s,%s,'signal_observation',%s,%s,%s,%s,%s)""",
+                (incident.id, candidate_id, ranking.entity_id, observation["time_unix"], signal,
+                 observation["value"], observation_summary),
+            )
         cursor.execute(
             """INSERT INTO recommendations
                (incident_id,candidate_id,runbook_id,compatibility_score,rationale)

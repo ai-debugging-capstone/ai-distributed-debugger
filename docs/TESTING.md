@@ -17,7 +17,7 @@ if (!(Test-Path .venv\Scripts\python.exe)) { py -3 -m venv .venv }
 ```
 
 The declared requirements provide pytest, pytest-asyncio, FastAPI/TestClient,
-HTTPX, Psycopg/pool, protobuf, and OpenTelemetry protobuf definitions. Root
+HTTPX, Psycopg/pool, protobuf, DoWhy, and OpenTelemetry protobuf definitions. Root
 `pytest.ini` supplies import paths; no `PYTHONPATH` assignment is required. Use
 `-c pytest.ini` when selecting individual files so the app's narrower config
 does not take precedence. The existing app-directory-only test command also works.
@@ -69,11 +69,11 @@ is still in progress. No global PATH/Windows setting changes are needed.
 ```powershell
 $env:TEST_POSTGRES_ADMIN_URL = 'postgresql://m5_test:m5-test-only@127.0.0.1:55433/m5_admin'
 
-# Only real PostgreSQL integration (11 tests):
+# Only real PostgreSQL integration:
 .\.venv\Scripts\python.exe -m pytest -c pytest.ini -m postgres --run-postgres
 
-# All 165 tests, including PostgreSQL; save presentation evidence:
-.\.venv\Scripts\python.exe -m pytest -c pytest.ini --run-postgres --junitxml=tmp/m5-testing-full.xml
+# Full suite including PostgreSQL:
+.\.venv\Scripts\python.exe -m pytest -c pytest.ini --run-postgres --junitxml=tmp/final-runbook-review.xml
 ```
 
 The PostgreSQL role must have `CREATEDB` and permission to install `pgcrypto` in
@@ -88,19 +88,20 @@ the flag but no URL, pytest reports a configuration error. With both configured,
 connection, permissions, migration, or readiness failures are errors, not skips
 and not fake successful integration.
 
-An unfiltered offline run (`python -m pytest -c pytest.ini`) reports **154 passed,
-11 skipped**; that is intentionally different from the full verified run's
+The historical M5 unfiltered offline run reported **154 passed,
+11 skipped**; the database-inclusive M5 run reported
 **165 passed, 0 failed, 0 skipped**. Two existing unittest subtests are additionally
 reported as passed by pytest 9; they are not extra collected test functions.
 
 ## Isolation and cleanup
 
 Each database test creates `m5_test_<random UUID hex>` from `template0`, checks its
-connection's database name, and applies unchanged SQL from `db/init/001` through
-`004`. It then uses the actual API, normalizer, async pool, PostgreSQL constraints,
-and JSONB storage. Synchronous queries and the existing capture-summary endpoint
-verify committed rows. All telemetry sent by the tests is clearly synthetic OTLP
-or JSON, not recorded production/demo service traffic.
+connection's database name, and applies SQL from `db/init` in filename order.
+The runbook upgrade test stops after `005`, inserts existing deployment data,
+then applies `006` twice. The suite uses the actual API, normalizer, async pool,
+PostgreSQL constraints, and JSONB storage. Synchronous queries and the existing
+capture-summary endpoint verify committed rows. Tests send synthetic OTLP and
+JSON fixtures.
 
 The fixture closes API/pool and query connections, then drops only the database
 it successfully created. Cleanup runs even after a test/setup failure. It never
@@ -123,6 +124,9 @@ killed, fixture finalizers cannot run; inspect leftover names before cleanup.
 The disposable server can be removed instead of touching any product database.
 
 ## Known limitation and ongoing milestones
+
+The final runbook implementation, demonstration, and current test results are
+documented in [FINAL_RUNBOOK_IMPROVEMENTS.md](FINAL_RUNBOOK_IMPROVEMENTS.md).
 
 ### M6 evaluation extension
 

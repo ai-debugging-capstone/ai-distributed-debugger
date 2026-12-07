@@ -67,6 +67,12 @@ human review remains necessary.
 - Grafana shows actual engine/version, status, reason, raw attribution/ranking
   scores, and n/a for unavailable probability. Historical classifier scores
   remain distinguishable from attribution values.
+- The existing `service_error` candidate label remains for compatibility.
+  Recommendations use the observed p95, healthy baseline, and modeled path
+  directly. A positive contributor with elevated local p95 can receive service
+  latency guidance or, when the model identifies a caller, slow-dependency
+  guidance. Compatibility scores stay null. An abstention shows diagnostic-only
+  incident guidance. See [the selection rules](FINAL_RUNBOOK_IMPROVEMENTS.md#selection-and-display).
 
 ## Configure and run
 
@@ -104,6 +110,8 @@ Both commands require actual DoWhy execution, the injected payment service at
 rank one, and null candidate probabilities. The live check additionally requires
 stored evidence, a dependency graph, and a recommendation. They write a local
 report to `.runtime/dowhy-smoke.json`; use `--output` to retain separate reports.
+The live latency fixture expects `slow-dependency-v1` for `payment` with a null
+recommendation compatibility score.
 These are controlled synthetic checks, not generalization benchmarks.
 
 Use the normal synthetic smoke and OpenTelemetry Demo scripts to test other

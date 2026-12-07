@@ -206,6 +206,13 @@ def run_live(
                     raise RuntimeError(
                         "Diagnosis lacks evidence, dependency graph, or guidance"
                     )
+                if (
+                    guidance[0]["runbook_key"] != "slow-dependency-v1"
+                    or guidance[0]["compatibility_score"] is not None
+                ):
+                    raise RuntimeError(
+                        f"Expected slow-dependency guidance with null compatibility score: {guidance[0]}"
+                    )
                 return {
                     "mode": "live",
                     "incident_id": incident["id"],
@@ -214,6 +221,7 @@ def run_live(
                     "evidence_count": len(evidence),
                     "graph_edge_count": len(graph),
                     "recommendation_count": len(guidance),
+                    "runbook_key": guidance[0]["runbook_key"],
                 }
             time.sleep(2)
         raise RuntimeError(

@@ -381,9 +381,8 @@ class DoWhyRootCauseRanker:
                     score=scores[node],
                     probability=None,
                     confidence="low",
-                    # The existing generic service-error runbook investigates
-                    # telemetry/dependencies. A latency contribution alone cannot
-                    # prove a database lock or other specific failure mechanism.
+                    # Keep the existing candidate label. Runbook selection reads
+                    # the latency evidence directly instead of inferring a mechanism.
                     fault_class="service_error",
                     evidence_summary=(
                         f"DoWhy latency attribution={scores[node]:.4g} for {prepared.target}; "

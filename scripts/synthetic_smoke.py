@@ -343,11 +343,11 @@ def main() -> int:
                 f"Incident {incident_id} has no incident-scoped dependency graph"
             )
 
-        escaped_incident_id = incident_id.replace("'", "''")
-        recommendation_count = database_scalar(
-            "SELECT count(*) FROM recommendations "
-            f"WHERE incident_id = '{escaped_incident_id}'::uuid;\n"
+        guidance_response = request_json(
+            f"{base_url}/api/v1/incidents/{urllib.parse.quote(incident_id)}/recommendations"
         )
+        guidance = [item for item in guidance_response.get("items", []) if item["kind"] == "candidate_runbook"]
+        recommendation_count = len(guidance)
         runbook_count = database_scalar("SELECT count(*) FROM runbooks WHERE enabled;\n")
         if recommendation_count < 1 or runbook_count < 1:
             raise RuntimeError(
@@ -373,6 +373,8 @@ def main() -> int:
                 "evidence_count": len(evidence),
                 "graph_edge_count": len(graph_edges),
                 "recommendation_count": recommendation_count,
+                "guidance_kind": guidance[0]["kind"],
+                "runbook_key": guidance[0]["runbook_key"],
                 "enabled_runbook_count": runbook_count,
                 "manifest": str(manifest),
             },

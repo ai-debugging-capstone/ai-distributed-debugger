@@ -175,6 +175,7 @@ class _Accumulator:
     logs: int = 0
     log_errors: int = 0
     metrics: dict[str, list[float]] = field(default_factory=lambda: defaultdict(list))
+    resource_usage: dict[str, list[float]] = field(default_factory=lambda: defaultdict(list))
     signals: set[str] = field(default_factory=set)
 
 
@@ -219,7 +220,22 @@ def aggregate_feature_buckets(
             continue
         key = (str(metric["run_id"]) if metric.get("run_id") else None, floor_time(_as_datetime(timestamp), bucket_seconds), service)
         acc = grouped[key]
-        acc.metrics[_normalise_metric_name(str(metric.get("metric_name") or "unnamed"))].append(number)
+        name = _normalise_metric_name(str(metric.get("metric_name") or "unnamed"))
+        acc.metrics[name].append(number)
+        # Histogram totals and cumulative counters cannot measure current usage.
+        # JVM used-memory UpDownCounters are current byte readings as well.
+        kind = metric.get("metric_type")
+        current_usage = kind in (None, "gauge") or (
+            kind == "sum" and name in {"jvm_memory_used", "jvm_memory_used_after_last_gc"}
+        )
+        if current_usage and metric.get("value") is not None:
+            unit = metric.get("metric_unit") or ""
+            if _is_cpu_utilization_metric(name) and unit in {"", "1", "%"}:
+                if unit == "1" or (not unit and "percent" not in name and 0 <= number <= 1):
+                    number *= 100
+                acc.resource_usage[name].append(number)
+            elif _is_memory_usage_metric(name) and unit in {"", "By", "B", "bytes"}:
+                acc.resource_usage[name].append(number)
         acc.signals.add("metric")
 
     for log in logs:
@@ -252,12 +268,14 @@ def aggregate_feature_buckets(
             mean = statistics.fmean(values)
             features[f"metric.{name}.mean"] = mean
             features[f"metric.{name}.max"] = max(values)
-            if _is_cpu_utilization_metric(name):
-                features["cpu_percent"] = max(features["cpu_percent"], mean * 100 if 0 <= mean <= 1 else mean)
-            if _is_memory_usage_metric(name):
-                features["memory_bytes"] = max(features["memory_bytes"], mean)
             if "queue" in name and "lag" in name:
                 features["queue_lag"] = mean
+        for name, values in acc.resource_usage.items():
+            mean = statistics.fmean(values)
+            if _is_cpu_utilization_metric(name):
+                features["cpu_percent"] = max(features["cpu_percent"], mean)
+            else:
+                features["memory_bytes"] = max(features["memory_bytes"], mean)
         missingness = {signal: float(signal not in acc.signals) for signal in expected_signals}
         buckets.append(
             FeatureBucket(

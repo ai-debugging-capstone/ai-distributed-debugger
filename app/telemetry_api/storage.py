@@ -874,28 +874,9 @@ class PsycopgStorage:
     async def get_recommendations(self, incident_id: str) -> list[dict[str, Any]]:
         return await self._fetch_all(
             """
-            SELECT
-                r.id,
-                r.incident_id,
-                r.candidate_id,
-                r.compatibility_score,
-                r.rationale,
-                cr.rank AS candidate_rank,
-                cr.entity_type AS candidate_type,
-                cr.entity_id AS candidate_entity,
-                rb.runbook_key,
-                rb.title,
-                rb.description,
-                rb.diagnostic_steps,
-                rb.remediation_steps,
-                rb.verification_steps,
-                rb.rollback_steps,
-                rb.version AS runbook_version
-            FROM recommendations AS r
-            JOIN runbooks AS rb ON rb.id = r.runbook_id
-            LEFT JOIN candidate_rankings AS cr ON cr.id = r.candidate_id
-            WHERE r.incident_id::text = %s
-            ORDER BY cr.rank NULLS LAST, r.compatibility_score DESC NULLS LAST, r.id
+            SELECT * FROM v_incident_guidance
+            WHERE incident_id = %s::uuid
+            ORDER BY candidate_rank NULLS LAST, compatibility_score DESC NULLS LAST, id
             """,
             (incident_id,),
         )
