@@ -1,5 +1,32 @@
 # Dataset and Evaluation Protocol
 
+## Completed public multivariate benchmark
+
+The [2026-12-08 results and reproduction guide](benchmarks/2026-12-08/RESULTS.md)
+adds a separate evaluation path using RCAEval public injected failures. It does
+not reuse the successful-capture acceptance gate below: all 430 selected cases,
+including unsuccessful diagnoses, stay in the evaluation denominator.
+
+`scripts/fetch_failure_datasets.py` downloads pinned, verified metric files and
+selected raw logs. `scripts/run_diagnosis_benchmark.py` fits four existing
+scikit-learn classifiers, splits by whole case, selects on validation only, and
+reports independent RE2 transfer and an Online Boutique-to-Sock Shop stress test.
+Metrics, labels, split membership, and model hashes are kept distinct. The source
+case's injection time bounds retrospective windows; it is not a prediction
+feature. Online inference uses detected incident time, so this retrospective
+ranking task does not establish end-to-end detection performance.
+
+The separate `python -m rca.latency_benchmark` evaluates actual DoWhy and a fitted
+multivariate IsolationForest on the same controlled component/severity cases.
+Its optional `--multivariate-model-dir` also tests the public-trained models on
+those synthetic cases without retraining. This is a domain-transfer stress test,
+not another public-data accuracy result. Neither evaluation automatically
+promotes a model. The worker's default remains DoWhy.
+
+Four [manual log case studies](benchmarks/2026-12-08/LOG_CASE_STUDIES.md) preserve
+source rows, UTC timing, competing symptoms, and uncertainty for the presentation.
+They are qualitative examples and are excluded from model selection.
+
 ## Testbed
 
 The repository pins OpenTelemetry Demo `3.1.0` at commit

@@ -1,0 +1,2 @@
+# Preserve the exact bytes recorded in each benchmark evidence manifest.
+** -text whitespace=cr-at-eol

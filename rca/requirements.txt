@@ -1,4 +1,7 @@
 # Existing free causal-analysis engine and PostgreSQL worker dependency.
 # DoWhy is MIT-licensed and runs locally; no hosted API or LLM is used.
 dowhy==0.14
+# Pickle compatibility for the evaluated multivariate estimators. Record and
+# reproduce the complete scientific environment in each benchmark manifest.
+scikit-learn==1.9.1
 psycopg[binary]>=3.2,<4

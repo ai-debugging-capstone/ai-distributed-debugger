@@ -72,6 +72,7 @@ class WorkerSettings:
     min_incident_buckets: int = 2
     model_path: str | None = None
     analysis_engine: str = "dowhy"
+    multivariate_model_path: str | None = None
 
     @classmethod
     def from_env(cls) -> WorkerSettings:
@@ -85,6 +86,7 @@ class WorkerSettings:
             min_incident_buckets=int(os.environ.get("RCA_MIN_INCIDENT_BUCKETS", "2")),
             model_path=os.environ.get("RCA_MODEL_PATH") or None,
             analysis_engine=os.environ.get("RCA_ANALYSIS_ENGINE", "dowhy").strip().lower(),
+            multivariate_model_path=os.environ.get("RCA_MULTIVARIATE_MODEL_PATH") or None,
         )
 
 
@@ -108,8 +110,8 @@ class RCAWorker:
             raise ValueError("DATABASE_URL or --database-url is required")
         if settings.lookback_buckets < settings.min_history_buckets:
             raise ValueError("lookback must be at least min_history")
-        if settings.analysis_engine not in {"dowhy", "champion", "heuristic"}:
-            raise ValueError("analysis_engine must be dowhy, champion, or heuristic")
+        if settings.analysis_engine not in {"dowhy", "champion", "heuristic", "multivariate"}:
+            raise ValueError("analysis_engine must be dowhy, champion, heuristic, or multivariate")
         self.settings = settings
         self.scorer = StreamingAnomalyScorer(
             lookback=settings.lookback_buckets,
@@ -121,6 +123,10 @@ class RCAWorker:
             from .dowhy_engine import DoWhyRootCauseRanker
 
             self.ranker = DoWhyRootCauseRanker(logger=LOGGER)
+        elif settings.analysis_engine == "multivariate":
+            from .multivariate_online import MultivariateRootCauseRanker
+
+            self.ranker = MultivariateRootCauseRanker(settings.multivariate_model_path, logger=LOGGER)
         elif settings.analysis_engine == "champion":
             champion = load_champion_artifact(settings.model_path, logger=LOGGER)
             self.ranker = (
@@ -420,7 +426,7 @@ class RCAWorker:
         """
         with connection.cursor() as cursor:
             history_limit = max(self.settings.lookback_buckets, 300) if (
-                self.settings.analysis_engine == "dowhy"
+                self.settings.analysis_engine in {"dowhy", "multivariate"}
             ) else self.settings.lookback_buckets
             cursor.execute(query, (history_limit,))
             for row in cursor.fetchall():
@@ -563,7 +569,7 @@ class RCAWorker:
             cursor.execute("DELETE FROM candidate_rankings WHERE incident_id=%s", (incident.id,))
             inserted: list[tuple[Any, int]] = []
             for ranking in rankings:
-                if ranking.model_version.startswith("dowhy-gcm-"):
+                if ranking.model_version.startswith(("dowhy-gcm-", "multivariate-")):
                     # External attributions are not heuristic candidate scores
                     # and must not masquerade as supervised-ranker features.
                     online_features = {}
@@ -627,7 +633,7 @@ class RCAWorker:
         if not runbook:
             return
         measure = (
-            f"attribution score={ranking.score:.3f} (not a probability)"
+            f"diagnosis score={ranking.score:.3f} (not a probability)"
             if ranking.probability is None
             else f"probability={ranking.probability:.3f}"
         )
@@ -657,8 +663,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--min-history-buckets", type=int, default=defaults.min_history_buckets)
     parser.add_argument("--min-incident-buckets", type=int, default=defaults.min_incident_buckets)
     parser.add_argument("--model-path", default=defaults.model_path)
+    parser.add_argument("--multivariate-model-path", default=defaults.multivariate_model_path)
     parser.add_argument(
-        "--analysis-engine", choices=("dowhy", "champion", "heuristic"),
+        "--analysis-engine", choices=("dowhy", "champion", "heuristic", "multivariate"),
         default=defaults.analysis_engine,
     )
     parser.add_argument("--once", action="store_true", default=os.environ.get("RCA_ONCE") == "1")
@@ -679,6 +686,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             min_incident_buckets=args.min_incident_buckets,
             model_path=args.model_path,
             analysis_engine=args.analysis_engine,
+            multivariate_model_path=args.multivariate_model_path,
         )
     )
     if args.check:

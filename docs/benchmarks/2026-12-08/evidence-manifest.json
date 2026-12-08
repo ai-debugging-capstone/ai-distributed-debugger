@@ -1,0 +1,101 @@
+{
+  "benchmark_created_at": "2026-12-08T17:47:32.801124+00:00",
+  "files": [
+    {
+      "file": "LOG_CASE_STUDIES.md",
+      "sha256": "0e65876b39774c94f0e3713620b30928223e6aedeaf8161e6963e5f61ea72816",
+      "size_bytes": 14829
+    },
+    {
+      "file": "RESULTS.md",
+      "sha256": "51b9fc50b7ee51f001d99e761884d8455732e11ea366b74e3ed9df0f79c49bea",
+      "size_bytes": 22130
+    },
+    {
+      "file": "case-audit.json",
+      "sha256": "0952ff349dc7449717db4c6af93e5a714da300f02b89ad89c11060e6def33197",
+      "size_bytes": 190816
+    },
+    {
+      "file": "case-ledger.json",
+      "sha256": "0d0c9a8b5a471b79ad3dd427fc0e2dd7167d0046e9e1ebd84e664ff9f0e2ed68",
+      "size_bytes": 200555
+    },
+    {
+      "file": "dowhy-latency-heatmap.png",
+      "sha256": "175d2fda0d6bccc4287cfed83c2ce7e75b0a11e234d8dc56bc4ff5601951ce22",
+      "size_bytes": 145040
+    },
+    {
+      "file": "dowhy-live-smoke.json",
+      "sha256": "5e9ee73454460b9dde97794813fd2ebad9580de3a691d65a041192f0d2199385",
+      "size_bytes": 3764
+    },
+    {
+      "file": "evaluation-audit.json",
+      "sha256": "f47e6912ebac992e4e243dddb9202d8c95b1bd4b743e0cdb697f4bc17d9d06ed",
+      "size_bytes": 7334
+    },
+    {
+      "file": "latency-matrix.json",
+      "sha256": "388dd3f473de16d8bcf5fda57f0e7dfaadee44d220f9eae19e6c370b9d28fe17",
+      "size_bytes": 759813
+    },
+    {
+      "file": "log-case-analysis.json",
+      "sha256": "cc8e067ce928b957a048dc016986cd25403ce5c565cb21c12a47e0169597b36c",
+      "size_bytes": 48070
+    },
+    {
+      "file": "model-manifest.json",
+      "sha256": "a1d183d113affba8a532e41f6dcdb96303a0585a297c2c5e643857ecdfceaf60",
+      "size_bytes": 1170
+    },
+    {
+      "file": "multivariate-live-smoke.json",
+      "sha256": "369fffc8692f645cefe8814b7e151859a21888831ca5fbcaaa60c6cedfdac3b7",
+      "size_bytes": 3689
+    },
+    {
+      "file": "multivariate-smoke-docker.json",
+      "sha256": "ead897ebded156aeab0ddb5872a5ebe6aaf80964ca1f1c76571826239d6475c9",
+      "size_bytes": 2655
+    },
+    {
+      "file": "predictions.json.gz",
+      "sha256": "1512b34061e3f8d64713e0325e33cd43caa8e1a79c5303dcbd7f975d52f42e61",
+      "size_bytes": 382671
+    },
+    {
+      "file": "public-hit-at-1.png",
+      "sha256": "8f3b8a3aa858a75445ec4b18da16ee916f31da0fddb81b85333def969b6df319",
+      "size_bytes": 93037
+    },
+    {
+      "file": "results.json",
+      "sha256": "93deca0224e8cd68b70df3f8ec63bbdd91d401383b0645bb9509978cc3c41d7a",
+      "size_bytes": 272417
+    },
+    {
+      "file": "source-download-manifest.json",
+      "sha256": "caa292b09054de32ccab59d06bc50fb3ed6b2453217bdb7d738bbb805c487613",
+      "size_bytes": 418123
+    },
+    {
+      "file": "transfer-by-fault.png",
+      "sha256": "1575eae1aa3f230f11716af116cce390e3713086adf46750c75094fbd7e809f9",
+      "size_bytes": 70446
+    }
+  ],
+  "latency_input": "latency-matrix-transfer.json",
+  "model_selection": {
+    "deployment_action": "retain_dowhy_pending_compatible_comparison",
+    "improves_validation_hit_at_1_over_shift_baseline": true,
+    "max_p95_ranking_ms": 1000.0,
+    "reason": "Validation-selected challenger meets ranking budget and improves the shift baseline; compare with DoWhy on the same supported latency cases before deployment.",
+    "replacement_approved": false,
+    "validation_winner": "extra_trees"
+  },
+  "schema_version": 1,
+  "source_revision": "8b6c06a7a15bcecdbf70b611a13b789c5925dc17"
+}

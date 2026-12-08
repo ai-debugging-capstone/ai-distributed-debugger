@@ -1,0 +1,36 @@
+{
+  "deployment_action": "retain_dowhy_pending_compatible_comparison",
+  "environment": {
+    "dowhy": "0.14",
+    "numpy": "2.4.6",
+    "pandas": "3.1.0",
+    "pyarrow": "24.0.0",
+    "scikit-learn": "1.9.1"
+  },
+  "feature_version": "service-window-v1",
+  "models": {
+    "extra_trees": {
+      "file": "extra_trees.pkl",
+      "sha256": "e6690e11044d954a894e8f2fb48bb11f5324b1dd4fd99629189b004a1f686965",
+      "training_cases": 150
+    },
+    "hist_gradient_boosting": {
+      "file": "hist_gradient_boosting.pkl",
+      "sha256": "638dc47724f3d8722cb5c915d713cff380e1232769345b13864487c99f9ef2fd",
+      "training_cases": 150
+    },
+    "logistic_regression": {
+      "file": "logistic_regression.pkl",
+      "sha256": "f7bfa0b73a594c167b63f1dad4db4304e0badf97638fe7fb62b6af225b42093f",
+      "training_cases": 150
+    },
+    "random_forest": {
+      "file": "random_forest.pkl",
+      "sha256": "dc1850c6948fde317c333a8a532fcafa0a96c1eab960bfbb3ce157a694ee00e7",
+      "training_cases": 150
+    }
+  },
+  "seed": 42,
+  "source_revision": "8b6c06a7a15bcecdbf70b611a13b789c5925dc17",
+  "validation_selected_model": "extra_trees"
+}

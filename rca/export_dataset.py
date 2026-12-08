@@ -169,9 +169,9 @@ def build_candidate_records(
 
         entity_type = canonical_type(candidate.get("entity_type"))
         model_version = str(candidate.get("model_version") or "unknown")
-        if model_version.casefold().startswith("dowhy-gcm-"):
+        if model_version.casefold().startswith(("dowhy-gcm-", "multivariate-")):
             raise DatasetExportError(
-                "DoWhy attribution results are not supervised reranker features; "
+                "DoWhy attribution or multivariate diagnosis results are not supervised reranker features; "
                 "select heuristic/champion experiments for this legacy training export, "
                 "and evaluate DoWhy diagnoses using their recorded attribution evidence"
             )
