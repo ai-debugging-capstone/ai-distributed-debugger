@@ -52,7 +52,11 @@ reviewed debugging runbook in Grafana.
 
 - Select a versioned runbook compatible with the predicted mechanism and
   evidence.
-- Show diagnostic, remediation, verification, and rollback steps.
+- Show diagnostic, remediation, verification, and rollback steps when the
+  available evidence supports a specific runbook. Make remediation conditional
+  on the operator verifying the suspected mechanism.
+- When the ranker abstains, show the reason and incident-level investigative
+  steps without attaching remediation or endorsing a ranked suspect.
 - Never execute remediation automatically in this release.
 
 ### User experience

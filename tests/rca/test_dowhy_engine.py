@@ -10,6 +10,7 @@ from unittest.mock import patch
 from rca.domain import AnomalyResult, DependencyEdge, FeatureBucket, Incident
 from rca.dowhy_engine import DoWhyRootCauseRanker
 from rca.graph import DirectedDependencyGraph
+from rca.runbooks import matching_fault_classes
 
 
 class DoWhyAdapterTests(unittest.TestCase):
@@ -68,6 +69,9 @@ class DoWhyAdapterTests(unittest.TestCase):
         checkout = next(item for item in decision.rankings if item.entity_id == "checkout")
         self.assertEqual(checkout.score, -0.3)
         self.assertEqual(checkout.evidence[0].contribution, -0.3)
+        self.assertEqual(matching_fault_classes(decision.rankings[0])[0], "dependency_latency")
+        self.assertEqual(matching_fault_classes(checkout), ("general_investigation",))
+        self.assertEqual(matching_fault_classes(decision.rankings[1])[0], "service_latency")
         prepared = provider.call_args.args[0]
         self.assertEqual(prepared.target, "frontend")
         self.assertEqual(prepared.causal_edges, (("checkout", "frontend"), ("payment", "checkout")))
@@ -109,6 +113,7 @@ class DoWhyAdapterTests(unittest.TestCase):
             decision = self.engine.rank(self.incident, current, graph)
         self.assertEqual(decision.rankings[0].entity_type, "database")
         self.assertEqual(decision.rankings[0].fault_class, "service_error")
+        self.assertEqual(matching_fault_classes(decision.rankings[0])[0], "dependency_latency")
 
     def test_cold_start_does_not_call_provider(self) -> None:
         with patch.object(self.engine, "_attribute") as provider:

@@ -22,7 +22,7 @@
       }
     ]
   },
-  "description": "Answer-first incident view: most likely cause, what to do next, the evidence, how it spread, then platform health. Diagnoses come from DoWhy latency attribution, with an identified heuristic fallback.",
+  "description": "Answer-first incident view: leading suspect, what to do next, the evidence, how it spread, then platform health. Diagnoses come from DoWhy latency attribution, with an identified heuristic fallback.",
   "editable": false,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
@@ -98,7 +98,7 @@
   "timezone": "browser",
   "title": "TraceLens · Incident Brief",
   "uid": "rca-overview",
-  "version": 3,
+  "version": 4,
   "weekStart": "",
   "panels": [
     {
@@ -115,7 +115,7 @@
           "pluginVersion": "11.5.2",
           "options": {
             "mode": "markdown",
-            "content": "### How to read this page\n\nWork from the top down. Each section answers one question.\n\n| Section | Question it answers |\n| --- | --- |\n| **Most likely cause** | What is broken, and how much should I trust that? |\n| **Right now** | Is the incident still live? Is TraceLens still receiving data? |\n| **What to do next** | Which reviewed steps should I follow? TraceLens never runs them for you. |\n| **Suspects and evidence** | What else could it be, and what argues for and against the top suspect? |\n| **How it spread** | Who went wrong first, and where do the suspects sit in the system? |\n| **Detailed charts / TraceLens health** | Raw signals for deeper digging, and the platform's own health. |\n| **Trace waterfall** (link at the top right, or click a suspect) | How did one request move through the services, span by span? |\n\n**Colour means one thing.** Red needs action, amber means check this, green is healthy, blue is something you can click, grey means no signal.\n\n**Trust levels.** *Strong*: evidence agrees, start with the runbook. *Likely*: best lead, but check the next suspect. *Weak lead*: only if the top suspects are ruled out. *Inconclusive*: investigate by hand with the timeline.\n\nThe **ranking score** compares suspects with each other. It is not the same as trust: a suspect can score 99% and still only be *Likely*.\n",
+            "content": "### How to read this page\n\nWork from the top down. Each section answers one question.\n\n| Section | Question it answers |\n| --- | --- |\n| **Diagnosis** | What does the evidence support, and did the ranker abstain? |\n| **Right now** | Is the incident still live? Is TraceLens still receiving data? |\n| **What to do next** | Which reviewed steps can I follow? Inconclusive diagnoses show investigation steps only. |\n| **Suspects and evidence** | Which leads and evidence are available? An inconclusive result leaves every suspect unconfirmed. |\n| **How it spread** | Who went wrong first, and where do the suspects sit in the system? |\n| **Detailed charts / TraceLens health** | Raw signals for deeper digging, and the platform's own health. |\n| **Trace waterfall** (link at the top right, or click a suspect) | How did one request move through the services, span by span? |\n\n**Colour means one thing.** Red needs action, amber means check this, green is healthy, blue is something you can click, grey means no signal.\n\n**Trust levels.** *Strong*: evidence agrees, start with the runbook. *Likely*: best lead, but check the next suspect. *Weak lead*: only if the top suspects are ruled out. *Inconclusive*: investigate by hand with the timeline.\n\nThe **ranking score** compares suspects with each other. It is not the same as trust: a suspect can score 99% and still only be *Likely*.\n",
             "code": {"language": "plaintext", "showLineNumbers": false, "showMiniMap": false}
           },
           "transparent": true
@@ -126,10 +126,10 @@
     },
     {
       "datasource": {"type": "grafana-postgresql-datasource", "uid": "rca-postgres"},
-      "description": "The top-ranked suspect for the selected incident, in plain words. DoWhy reports a signed causal attribution, not a probability; other engines report a ranking score that only compares suspects with each other. No probability calibration is established, so treat every result as a lead.",
+      "description": "The leading suspect and its evidence. An inconclusive result leaves the ranked list available for investigation. DoWhy attribution is signed and probability is unavailable.",
       "gridPos": {"h": 11, "w": 15, "x": 0, "y": 1},
       "id": 3,
-      "title": "Most likely cause",
+      "title": "Diagnosis",
       "type": "canvas",
       "pluginVersion": "11.5.2",
       "targets": [
@@ -138,7 +138,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH selected AS (SELECT COALESCE(NULLIF('${incident_id}', '__latest__')::uuid, (SELECT id FROM incidents ORDER BY detected_at DESC LIMIT 1)) AS id), inc AS (SELECT * FROM incidents WHERE id = (SELECT id FROM selected)), top AS (SELECT * FROM candidate_rankings WHERE incident_id = (SELECT id FROM selected) ORDER BY rank LIMIT 1), onset AS (SELECT candidate_id, min(value) AS delay FROM evidence_items WHERE incident_id = (SELECT id FROM selected) AND evidence_type = 'temporal_precedence' GROUP BY candidate_id), cov AS (SELECT candidate_id, max(value) AS coverage FROM evidence_items WHERE incident_id = (SELECT id FROM selected) AND evidence_type = 'topology_propagation' GROUP BY candidate_id), ranked AS (SELECT cr.id, cr.rank, cr.entity_id, cr.confidence, o.delay, c.coverage FROM candidate_rankings cr LEFT JOIN onset o ON o.candidate_id = cr.id LEFT JOIN cov c ON c.candidate_id = cr.id WHERE cr.incident_id = (SELECT id FROM selected) AND cr.rank <= 3), lead AS (SELECT * FROM ranked WHERE rank = 1), rival AS (SELECT r.* FROM ranked r, lead l WHERE r.rank > 1 AND r.delay IS NOT NULL AND r.delay < COALESCE(l.delay, 0) ORDER BY r.rank LIMIT 1), health AS (SELECT value AS error_rate, (details->>'latency_ms_p95')::double precision AS p95 FROM evidence_items WHERE candidate_id = (SELECT id FROM top) AND evidence_type = 'dependency_health' ORDER BY occurred_at DESC LIMIT 1), sig AS (SELECT value AS p95 FROM evidence_items WHERE candidate_id = (SELECT id FROM top) AND signal_name = 'latency_ms_p95' ORDER BY occurred_at DESC LIMIT 1), fb AS (SELECT fb.error_rate, fb.latency_ms_p95 FROM feature_buckets fb, inc WHERE fb.entity_id = (SELECT entity_id FROM top) AND fb.bucket_start >= inc.started_at ORDER BY fb.bucket_start DESC LIMIT 1) SELECT CASE WHEN (SELECT id FROM inc) IS NULL THEN 'No incident selected' WHEN t.id IS NULL THEN 'Waiting for the ranking' WHEN t.entity_type = 'dependency_edge' AND t.fault_class = 'dependency_unreachable' THEN split_part(t.entity_id, '->', 1) || ' can''t reliably reach ' || split_part(t.entity_id, '->', 2) WHEN t.entity_type = 'no_fault' THEN 'No single cause stands out' ELSE replace(t.entity_id, '->', ' → ') || ' ' || CASE t.fault_class WHEN 'dependency_unreachable' THEN 'can''t reach a dependency' WHEN 'queue_lag' THEN 'is falling behind on its queue' WHEN 'workload_spike' THEN 'is under a traffic spike' WHEN 'cache_failure' THEN 'has a failing cache' ELSE 'is ' || lower(CASE t.fault_class WHEN 'dependency_unreachable' THEN 'Can''t reach a dependency' WHEN 'service_error' THEN 'Returning errors' WHEN 'conditional_service_error' THEN 'Returning errors for some requests' WHEN 'resource_saturation' THEN 'Running out of capacity' WHEN 'queue_lag' THEN 'Queue falling behind' WHEN 'database_lock' THEN 'Stuck on database locks' WHEN 'workload_spike' THEN 'Traffic spike' WHEN 'cache_failure' THEN 'Cache failing' WHEN 'memory_leak' THEN 'Leaking memory' WHEN 'garbage_collection_pause' THEN 'Pausing for garbage collection' WHEN 'readiness_failure' THEN 'Failing health checks' WHEN 'dependency_latency' THEN 'Slow to answer' WHEN 'conditional_dependency_latency' THEN 'Slow for some requests' WHEN 'no_fault' THEN 'No fault' ELSE initcap(replace(COALESCE(t.fault_class, 'unknown'), '_', ' ')) END) END END AS headline, CASE WHEN t.id IS NULL THEN 'Suspects are scored shortly after an incident opens.' ELSE CASE t.entity_type WHEN 'dependency_edge' THEN 'Connection' WHEN 'service' THEN 'Service' WHEN 'service_instance' THEN 'Instance' WHEN 'database' THEN 'Database' WHEN 'queue' THEN 'Queue' WHEN 'cache' THEN 'Cache' WHEN 'host' THEN 'Host' WHEN 'external' THEN 'Outside load' WHEN 'no_fault' THEN 'No fault' ELSE initcap(replace(t.entity_type, '_', ' ')) END || ' · failure type: ' || lower(CASE t.fault_class WHEN 'dependency_unreachable' THEN 'Can''t reach a dependency' WHEN 'service_error' THEN 'Returning errors' WHEN 'conditional_service_error' THEN 'Returning errors for some requests' WHEN 'resource_saturation' THEN 'Running out of capacity' WHEN 'queue_lag' THEN 'Queue falling behind' WHEN 'database_lock' THEN 'Stuck on database locks' WHEN 'workload_spike' THEN 'Traffic spike' WHEN 'cache_failure' THEN 'Cache failing' WHEN 'memory_leak' THEN 'Leaking memory' WHEN 'garbage_collection_pause' THEN 'Pausing for garbage collection' WHEN 'readiness_failure' THEN 'Failing health checks' WHEN 'dependency_latency' THEN 'Slow to answer' WHEN 'conditional_dependency_latency' THEN 'Slow for some requests' WHEN 'no_fault' THEN 'No fault' ELSE initcap(replace(COALESCE(t.fault_class, 'unknown'), '_', ' ')) END) || CASE WHEN t.model_version LIKE 'dowhy-gcm-%' THEN ' · DoWhy attribution ' || round(t.score::numeric, 3)::text || ' (not a probability)' ELSE ' · ranking score ' || round((100 * COALESCE(t.probability, t.score))::numeric, 1)::text || '%' END || ' · scored by ' || split_part(t.model_version, '-sha256', 1) || COALESCE(' · ' || ((SELECT metadata FROM inc) -> 'analysis' ->> 'status'), '') END AS detail, CASE t.confidence WHEN 'high' THEN 'STRONG · START WITH THE RUNBOOK' WHEN 'medium' THEN 'LIKELY · TREAT AS A LEAD' WHEN 'low' THEN 'WEAK LEAD · INVESTIGATE BY HAND' ELSE 'INCONCLUSIVE' END AS trust, COALESCE((SELECT error_rate FROM health), (SELECT error_rate FROM fb)) AS calls_failing, COALESCE((SELECT p95 FROM health), (SELECT p95 FROM sig), (SELECT latency_ms_p95 FROM fb)) AS p95_ms, extract(epoch FROM (SELECT started_at FROM inc) + make_interval(secs => COALESCE((SELECT delay FROM lead), 0))) * 1000 AS went_bad_at, CASE WHEN (SELECT delay FROM lead) IS NULL THEN 'Onset not measured' WHEN (SELECT delay FROM lead) = 0 THEN 'Among the first to change' ELSE CASE WHEN ((SELECT delay FROM lead)) IS NULL THEN NULL WHEN ((SELECT delay FROM lead)) < 60 THEN round((SELECT delay FROM lead))::text || ' s' WHEN ((SELECT delay FROM lead)) < 3600 THEN floor(((SELECT delay FROM lead)) / 60)::text || ' min ' || round(mod(((SELECT delay FROM lead))::numeric, 60))::text || ' s' WHEN ((SELECT delay FROM lead)) < 86400 THEN floor(((SELECT delay FROM lead)) / 3600)::text || ' h ' || floor(mod(((SELECT delay FROM lead))::numeric, 3600) / 60)::text || ' min' ELSE floor(((SELECT delay FROM lead)) / 86400)::text || ' days' END || ' after the first anomaly' END AS after_first, CASE WHEN t.id IS NULL THEN 'Nothing to check yet.' WHEN t.confidence = 'low' THEN 'Weak evidence for every suspect. Use the timeline below and treat the list as leads.' WHEN (SELECT id FROM rival) IS NOT NULL THEN 'Check suspect #' || (SELECT rank FROM rival) || ' (' || replace((SELECT entity_id FROM rival), '->', ' → ') || ') before acting. It started ' || CASE WHEN ((SELECT delay FROM lead) - (SELECT delay FROM rival)) IS NULL THEN NULL WHEN ((SELECT delay FROM lead) - (SELECT delay FROM rival)) < 60 THEN round((SELECT delay FROM lead) - (SELECT delay FROM rival))::text || ' s' WHEN ((SELECT delay FROM lead) - (SELECT delay FROM rival)) < 3600 THEN floor(((SELECT delay FROM lead) - (SELECT delay FROM rival)) / 60)::text || ' min ' || round(mod(((SELECT delay FROM lead) - (SELECT delay FROM rival))::numeric, 60))::text || ' s' WHEN ((SELECT delay FROM lead) - (SELECT delay FROM rival)) < 86400 THEN floor(((SELECT delay FROM lead) - (SELECT delay FROM rival)) / 3600)::text || ' h ' || floor(mod(((SELECT delay FROM lead) - (SELECT delay FROM rival))::numeric, 3600) / 60)::text || ' min' ELSE floor(((SELECT delay FROM lead) - (SELECT delay FROM rival)) / 86400)::text || ' days' END || ' earlier' || CASE WHEN COALESCE((SELECT coverage FROM rival), 0) > COALESCE((SELECT coverage FROM lead), 0) THEN ' and explains more of the spread (' || round(100 * (SELECT coverage FROM rival))::text || '% vs ' || round(100 * COALESCE((SELECT coverage FROM lead), 0))::text || '%)' ELSE '' END || '. The top suspect may be a victim.' ELSE 'Evidence agrees: no higher-ranked rival changed before the top suspect.' END AS headsup, CASE WHEN t.id IS NULL OR t.confidence = 'low' OR (SELECT id FROM rival) IS NOT NULL THEN 'warn' ELSE 'ok' END AS headsup_level FROM (SELECT 1) one LEFT JOIN top t ON true",
+          "rawSql": "WITH selected AS (SELECT COALESCE(NULLIF('${incident_id}', '__latest__')::uuid, (SELECT id FROM incidents ORDER BY detected_at DESC LIMIT 1)) AS id), inc AS (SELECT * FROM incidents WHERE id = (SELECT id FROM selected)), abstention AS (SELECT evidence_summary FROM candidate_rankings WHERE incident_id = (SELECT id FROM selected) AND entity_type = 'system' AND entity_id = 'inconclusive' LIMIT 1), top AS (SELECT * FROM candidate_rankings WHERE incident_id = (SELECT id FROM selected) AND NOT EXISTS (SELECT 1 FROM abstention) ORDER BY rank LIMIT 1), onset AS (SELECT candidate_id, min(value) AS delay FROM evidence_items WHERE incident_id = (SELECT id FROM selected) AND evidence_type = 'temporal_precedence' GROUP BY candidate_id), cov AS (SELECT candidate_id, max(value) AS coverage FROM evidence_items WHERE incident_id = (SELECT id FROM selected) AND evidence_type = 'topology_propagation' GROUP BY candidate_id), ranked AS (SELECT cr.id, cr.rank, cr.entity_id, cr.confidence, o.delay, c.coverage FROM candidate_rankings cr LEFT JOIN onset o ON o.candidate_id = cr.id LEFT JOIN cov c ON c.candidate_id = cr.id WHERE cr.incident_id = (SELECT id FROM selected) AND cr.rank <= 3 AND NOT EXISTS (SELECT 1 FROM abstention)), lead AS (SELECT * FROM ranked WHERE rank = 1), rival AS (SELECT r.* FROM ranked r, lead l WHERE r.rank > 1 AND r.delay IS NOT NULL AND r.delay < COALESCE(l.delay, 0) ORDER BY r.rank LIMIT 1), health AS (SELECT value AS error_rate, (details->>'latency_ms_p95')::double precision AS p95 FROM evidence_items WHERE candidate_id = (SELECT id FROM top) AND evidence_type = 'dependency_health' ORDER BY occurred_at DESC LIMIT 1), sig AS (SELECT value AS p95 FROM evidence_items WHERE candidate_id = (SELECT id FROM top) AND signal_name = 'latency_ms_p95' ORDER BY occurred_at DESC LIMIT 1), fb AS (SELECT fb.error_rate, fb.latency_ms_p95 FROM feature_buckets fb, inc WHERE fb.entity_id = (SELECT entity_id FROM top) AND fb.run_id IS NOT DISTINCT FROM inc.run_id AND fb.bucket_start >= inc.started_at ORDER BY fb.bucket_start DESC LIMIT 1) SELECT CASE WHEN (SELECT id FROM inc) IS NULL THEN 'No incident selected' WHEN EXISTS (SELECT 1 FROM abstention) THEN 'Inconclusive diagnosis' WHEN t.id IS NULL THEN 'Waiting for the ranking' WHEN t.model_version LIKE 'dowhy-gcm-%' THEN 'Leading latency contributor: ' || replace(t.entity_id, '->', ' → ') ELSE 'Leading suspect: ' || replace(t.entity_id, '->', ' → ') END AS headline, CASE WHEN EXISTS (SELECT 1 FROM abstention) THEN COALESCE((SELECT evidence_summary FROM abstention), 'The evidence did not establish a leading cause.') WHEN t.id IS NULL THEN 'Suspects are scored shortly after an incident opens.' ELSE CASE t.entity_type WHEN 'dependency_edge' THEN 'Connection' WHEN 'service' THEN 'Service' WHEN 'service_instance' THEN 'Instance' WHEN 'database' THEN 'Database' WHEN 'queue' THEN 'Queue' WHEN 'cache' THEN 'Cache' WHEN 'host' THEN 'Host' WHEN 'external' THEN 'Outside load' WHEN 'no_fault' THEN 'No fault' ELSE initcap(replace(t.entity_type, '_', ' ')) END || ' · ranker label: ' || CASE WHEN t.model_version LIKE 'dowhy-gcm-%' THEN 'latency attribution' ELSE lower(CASE t.fault_class WHEN 'dependency_unreachable' THEN 'Can''t reach a dependency' WHEN 'service_error' THEN 'Returning errors' WHEN 'conditional_service_error' THEN 'Returning errors for some requests' WHEN 'resource_saturation' THEN 'Running out of capacity' WHEN 'queue_lag' THEN 'Queue falling behind' WHEN 'database_lock' THEN 'Stuck on database locks' WHEN 'workload_spike' THEN 'Traffic spike' WHEN 'cache_failure' THEN 'Cache failing' WHEN 'memory_leak' THEN 'Leaking memory' WHEN 'garbage_collection_pause' THEN 'Pausing for garbage collection' WHEN 'readiness_failure' THEN 'Failing health checks' WHEN 'dependency_latency' THEN 'Slow to answer' WHEN 'conditional_dependency_latency' THEN 'Slow for some requests' WHEN 'no_fault' THEN 'No fault' ELSE initcap(replace(COALESCE(t.fault_class, 'unknown'), '_', ' ')) END) END || CASE WHEN t.model_version LIKE 'dowhy-gcm-%' THEN ' · DoWhy attribution ' || round(t.score::numeric, 3)::text || ' (not a probability)' ELSE ' · ranking score ' || round((100 * COALESCE(t.probability, t.score))::numeric, 1)::text || '%' END || ' · scored by ' || split_part(t.model_version, '-sha256', 1) || COALESCE(' · ' || ((SELECT metadata FROM inc) -> 'analysis' ->> 'status'), '') END AS detail, CASE WHEN EXISTS (SELECT 1 FROM abstention) THEN 'INCONCLUSIVE' ELSE CASE t.confidence WHEN 'high' THEN 'STRONG · START WITH THE RUNBOOK' WHEN 'medium' THEN 'LIKELY · TREAT AS A LEAD' WHEN 'low' THEN 'WEAK LEAD · INVESTIGATE BY HAND' ELSE 'INCONCLUSIVE' END END AS trust, COALESCE((SELECT error_rate FROM health), (SELECT error_rate FROM fb)) AS calls_failing, COALESCE((SELECT p95 FROM health), (SELECT p95 FROM sig), (SELECT latency_ms_p95 FROM fb)) AS p95_ms, CASE WHEN (SELECT delay FROM lead) IS NOT NULL THEN extract(epoch FROM (SELECT started_at FROM inc) + make_interval(secs => COALESCE((SELECT delay FROM lead), 0))) * 1000 END AS went_bad_at, CASE WHEN (SELECT delay FROM lead) IS NULL THEN 'Onset not measured' WHEN (SELECT delay FROM lead) = 0 THEN 'Among the first to change' ELSE CASE WHEN ((SELECT delay FROM lead)) IS NULL THEN NULL WHEN ((SELECT delay FROM lead)) < 60 THEN round((SELECT delay FROM lead))::text || ' s' WHEN ((SELECT delay FROM lead)) < 3600 THEN floor(((SELECT delay FROM lead)) / 60)::text || ' min ' || round(mod(((SELECT delay FROM lead))::numeric, 60))::text || ' s' WHEN ((SELECT delay FROM lead)) < 86400 THEN floor(((SELECT delay FROM lead)) / 3600)::text || ' h ' || floor(mod(((SELECT delay FROM lead))::numeric, 3600) / 60)::text || ' min' ELSE floor(((SELECT delay FROM lead)) / 86400)::text || ' days' END || ' after the first anomaly' END AS after_first, CASE WHEN EXISTS (SELECT 1 FROM abstention) THEN 'Use the investigative guidance below to gather evidence.' WHEN t.id IS NULL THEN 'Nothing to check yet.' WHEN t.confidence = 'low' THEN 'Weak evidence for every suspect. Use the timeline below and treat the list as leads.' WHEN (SELECT id FROM rival) IS NOT NULL THEN 'Check suspect #' || (SELECT rank FROM rival) || ' (' || replace((SELECT entity_id FROM rival), '->', ' → ') || ') before acting. It started ' || CASE WHEN ((SELECT delay FROM lead) - (SELECT delay FROM rival)) IS NULL THEN NULL WHEN ((SELECT delay FROM lead) - (SELECT delay FROM rival)) < 60 THEN round((SELECT delay FROM lead) - (SELECT delay FROM rival))::text || ' s' WHEN ((SELECT delay FROM lead) - (SELECT delay FROM rival)) < 3600 THEN floor(((SELECT delay FROM lead) - (SELECT delay FROM rival)) / 60)::text || ' min ' || round(mod(((SELECT delay FROM lead) - (SELECT delay FROM rival))::numeric, 60))::text || ' s' WHEN ((SELECT delay FROM lead) - (SELECT delay FROM rival)) < 86400 THEN floor(((SELECT delay FROM lead) - (SELECT delay FROM rival)) / 3600)::text || ' h ' || floor(mod(((SELECT delay FROM lead) - (SELECT delay FROM rival))::numeric, 3600) / 60)::text || ' min' ELSE floor(((SELECT delay FROM lead) - (SELECT delay FROM rival)) / 86400)::text || ' days' END || ' earlier' || CASE WHEN COALESCE((SELECT coverage FROM rival), 0) > COALESCE((SELECT coverage FROM lead), 0) THEN ' and explains more of the spread (' || round(100 * (SELECT coverage FROM rival))::text || '% vs ' || round(100 * COALESCE((SELECT coverage FROM lead), 0))::text || '%)' ELSE '' END || '. The top suspect may be a victim.' ELSE 'Evidence agrees: no higher-ranked rival changed before the top suspect.' END AS headsup, CASE WHEN EXISTS (SELECT 1 FROM abstention) OR t.id IS NULL OR t.confidence = 'low' OR (SELECT id FROM rival) IS NOT NULL THEN 'warn' ELSE 'ok' END AS headsup_level FROM (SELECT 1) one LEFT JOIN top t ON true",
           "refId": "A"
         }
       ],
@@ -154,6 +154,8 @@
             "properties": [
               {"id": "unit", "value": "percentunit"},
               {"id": "decimals", "value": 0},
+              {"id": "noValue", "value": "n/a"},
+              {"id": "mappings", "value": [{"type": "special", "options": {"match": "null", "result": {"text": "n/a", "color": "#a3adba"}}}]},
               {"id": "color", "value": {"mode": "thresholds"}},
               {
                 "id": "thresholds",
@@ -173,6 +175,7 @@
             "properties": [
               {"id": "unit", "value": "ms"},
               {"id": "decimals", "value": 0},
+              {"id": "noValue", "value": "n/a"},
               {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e8ebef"}}
             ]
           },
@@ -180,6 +183,7 @@
             "matcher": {"id": "byName", "options": "went_bad_at"},
             "properties": [
               {"id": "unit", "value": "time:HH:mm:ss"},
+              {"id": "noValue", "value": "n/a"},
               {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e8ebef"}}
             ]
           },
@@ -232,21 +236,6 @@
           "elements": [
             {
               "type": "text",
-              "name": "eyebrow",
-              "config": {
-                "text": {"mode": "fixed", "fixed": "MOST LIKELY CAUSE"},
-                "size": 12,
-                "color": {"fixed": "#a3adba"},
-                "align": "left",
-                "valign": "middle"
-              },
-              "constraint": {"horizontal": "leftright", "vertical": "top"},
-              "placement": {"top": 14, "left": 24, "right": 24, "height": 20},
-              "background": {"color": {"fixed": "transparent"}},
-              "border": {"color": {"fixed": "transparent"}}
-            },
-            {
-              "type": "text",
               "name": "trust",
               "config": {
                 "text": {"mode": "field", "field": "trust", "fixed": ""},
@@ -256,7 +245,7 @@
                 "valign": "middle"
               },
               "constraint": {"horizontal": "leftright", "vertical": "top"},
-              "placement": {"top": 36, "left": 24, "right": 24, "height": 20},
+              "placement": {"top": 18, "left": 24, "right": 24, "height": 20},
               "background": {"color": {"fixed": "transparent"}},
               "border": {"color": {"fixed": "transparent"}}
             },
@@ -271,7 +260,7 @@
                 "valign": "middle"
               },
               "constraint": {"horizontal": "leftright", "vertical": "top"},
-              "placement": {"top": 60, "left": 24, "right": 24, "height": 46},
+              "placement": {"top": 42, "left": 24, "right": 24, "height": 46},
               "background": {"color": {"fixed": "transparent"}},
               "border": {"color": {"fixed": "transparent"}}
             },
@@ -286,7 +275,7 @@
                 "valign": "middle"
               },
               "constraint": {"horizontal": "leftright", "vertical": "top"},
-              "placement": {"top": 108, "left": 24, "right": 24, "height": 26},
+              "placement": {"top": 93, "left": 24, "right": 24, "height": 38},
               "background": {"color": {"fixed": "transparent"}},
               "border": {"color": {"fixed": "transparent"}}
             },
@@ -318,7 +307,7 @@
               "type": "text",
               "name": "failing value",
               "config": {
-                "text": {"mode": "field", "field": "calls_failing", "fixed": ""},
+                "text": {"mode": "field", "field": "calls_failing", "fixed": "n/a"},
                 "size": 26,
                 "color": {"field": "calls_failing", "fixed": "#e8ebef"},
                 "align": "left",
@@ -326,21 +315,6 @@
               },
               "constraint": {"horizontal": "scale", "vertical": "top"},
               "placement": {"top": 180, "left": 3.2, "width": 28.4, "height": 34},
-              "background": {"color": {"fixed": "transparent"}},
-              "border": {"color": {"fixed": "transparent"}}
-            },
-            {
-              "type": "text",
-              "name": "failing sub",
-              "config": {
-                "text": {"mode": "fixed", "fixed": "on the suspect, latest window"},
-                "size": 13,
-                "color": {"fixed": "#a3adba"},
-                "align": "left",
-                "valign": "middle"
-              },
-              "constraint": {"horizontal": "scale", "vertical": "top"},
-              "placement": {"top": 216, "left": 3.2, "width": 28.4, "height": 26},
               "background": {"color": {"fixed": "transparent"}},
               "border": {"color": {"fixed": "transparent"}}
             },
@@ -372,7 +346,7 @@
               "type": "text",
               "name": "p95 value",
               "config": {
-                "text": {"mode": "field", "field": "p95_ms", "fixed": ""},
+                "text": {"mode": "field", "field": "p95_ms", "fixed": "n/a"},
                 "size": 26,
                 "color": {"field": "p95_ms", "fixed": "#e8ebef"},
                 "align": "left",
@@ -380,21 +354,6 @@
               },
               "constraint": {"horizontal": "scale", "vertical": "top"},
               "placement": {"top": 180, "left": 35.5, "width": 28.4, "height": 34},
-              "background": {"color": {"fixed": "transparent"}},
-              "border": {"color": {"fixed": "transparent"}}
-            },
-            {
-              "type": "text",
-              "name": "p95 sub",
-              "config": {
-                "text": {"mode": "fixed", "fixed": "response time on the suspect"},
-                "size": 13,
-                "color": {"fixed": "#a3adba"},
-                "align": "left",
-                "valign": "middle"
-              },
-              "constraint": {"horizontal": "scale", "vertical": "top"},
-              "placement": {"top": 216, "left": 35.5, "width": 28.4, "height": 26},
               "background": {"color": {"fixed": "transparent"}},
               "border": {"color": {"fixed": "transparent"}}
             },
@@ -411,7 +370,7 @@
               "type": "text",
               "name": "onset label",
               "config": {
-                "text": {"mode": "fixed", "fixed": "Went bad at"},
+                "text": {"mode": "fixed", "fixed": "Onset time"},
                 "size": 13,
                 "color": {"fixed": "#a3adba"},
                 "align": "left",
@@ -426,7 +385,7 @@
               "type": "text",
               "name": "onset value",
               "config": {
-                "text": {"mode": "field", "field": "went_bad_at", "fixed": ""},
+                "text": {"mode": "field", "field": "went_bad_at", "fixed": "n/a"},
                 "size": 26,
                 "color": {"field": "went_bad_at", "fixed": "#e8ebef"},
                 "align": "left",
@@ -441,7 +400,7 @@
               "type": "text",
               "name": "onset sub",
               "config": {
-                "text": {"mode": "field", "field": "after_first", "fixed": ""},
+                "text": {"mode": "field", "field": "after_first", "fixed": "Onset not measured"},
                 "size": 13,
                 "color": {"fixed": "#a3adba"},
                 "align": "left",
@@ -562,10 +521,10 @@
     },
     {
       "datasource": {"type": "grafana-postgresql-datasource", "uid": "rca-postgres"},
-      "description": "The reviewed runbook matched to the top suspect's failure type, one step per row.",
+      "description": "Advisory runbook steps for the leading suspect, or diagnostic-only guidance when the result is inconclusive.",
       "gridPos": {"h": 13, "w": 15, "x": 0, "y": 13},
       "id": 6,
-      "title": "Runbook steps · TraceLens never runs these for you",
+      "title": "Runbook and investigative guidance",
       "type": "table",
       "pluginVersion": "11.5.2",
       "targets": [
@@ -574,7 +533,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH selected AS (SELECT COALESCE(NULLIF('${incident_id}', '__latest__')::uuid, (SELECT id FROM incidents ORDER BY detected_at DESC LIMIT 1)) AS id), rec AS (SELECT rb.title, rb.description, rb.version, rb.diagnostic_steps, rb.remediation_steps, rb.verification_steps, rb.rollback_steps, cr.rank, cr.entity_id FROM recommendations r JOIN runbooks rb ON rb.id = r.runbook_id LEFT JOIN candidate_rankings cr ON cr.id = r.candidate_id WHERE r.incident_id = (SELECT id FROM selected) ORDER BY cr.rank NULLS LAST, r.compatibility_score DESC NULLS LAST LIMIT 1) SELECT phase, step_no, step FROM (SELECT 0 AS ord, 'Runbook' AS phase, NULL::bigint AS step_no, rec.title || ' (v' || rec.version || ') for suspect #' || COALESCE(rec.rank::text, '?') || ', ' || replace(COALESCE(rec.entity_id, 'unknown'), '->', ' → ') || '. ' || rec.description AS step FROM rec UNION ALL SELECT 1, 'Diagnose', s.n, s.step FROM rec, jsonb_array_elements_text(rec.diagnostic_steps) WITH ORDINALITY AS s(step, n) UNION ALL SELECT 2, 'Fix', s.n, s.step FROM rec, jsonb_array_elements_text(rec.remediation_steps) WITH ORDINALITY AS s(step, n) UNION ALL SELECT 3, 'Verify', s.n, s.step FROM rec, jsonb_array_elements_text(rec.verification_steps) WITH ORDINALITY AS s(step, n) UNION ALL SELECT 4, 'Roll back', s.n, s.step FROM rec, jsonb_array_elements_text(rec.rollback_steps) WITH ORDINALITY AS s(step, n)) x ORDER BY ord, step_no",
+          "rawSql": "WITH selected AS (\n    SELECT COALESCE(NULLIF('${incident_id}', '__latest__')::uuid, (SELECT id FROM incidents ORDER BY detected_at DESC LIMIT 1)) AS id\n), guidance AS (\n    SELECT * FROM v_incident_guidance\n    WHERE incident_id = (SELECT id FROM selected)\n    ORDER BY candidate_rank NULLS LAST, compatibility_score DESC NULLS LAST, id LIMIT 1\n)\nSELECT phase, step_no, step FROM (\n    SELECT 0 AS ord,\n           CASE kind WHEN 'inconclusive_investigation' THEN 'Inconclusive · investigate' ELSE 'Advisory runbook' END AS phase,\n           NULL::bigint AS step_no,\n           title || CASE WHEN candidate_rank IS NOT NULL THEN ' for suspect #' || candidate_rank || ', ' || replace(candidate_entity, '->', ' → ') ELSE '' END || '. ' || description AS step\n    FROM guidance\n    UNION ALL SELECT 1, 'Diagnose', s.n, s.step FROM guidance, jsonb_array_elements_text(diagnostic_steps) WITH ORDINALITY AS s(step, n)\n    UNION ALL SELECT 2, 'Remediate if verified', s.n, s.step FROM guidance, jsonb_array_elements_text(remediation_steps) WITH ORDINALITY AS s(step, n)\n    UNION ALL SELECT 3, 'Verify', s.n, s.step FROM guidance, jsonb_array_elements_text(verification_steps) WITH ORDINALITY AS s(step, n)\n    UNION ALL SELECT 4, 'Roll back', s.n, s.step FROM guidance, jsonb_array_elements_text(rollback_steps) WITH ORDINALITY AS s(step, n)\n) steps ORDER BY ord, step_no",
           "refId": "A"
         }
       ],
@@ -589,7 +548,7 @@
             "matcher": {"id": "byName", "options": "phase"},
             "properties": [
               {"id": "displayName", "value": "Phase"},
-              {"id": "custom.width", "value": 120},
+              {"id": "custom.width", "value": 200},
               {"id": "custom.cellOptions", "value": {"type": "color-text"}},
               {
                 "id": "mappings",
@@ -597,9 +556,10 @@
                   {
                     "type": "value",
                     "options": {
-                      "Runbook": {"index": 0, "color": "#6ea8ff"},
+                      "Advisory runbook": {"index": 0, "color": "#6ea8ff"},
+                      "Inconclusive · investigate": {"index": 5, "color": "#f4c46a"},
                       "Diagnose": {"index": 1, "color": "#e8ebef"},
-                      "Fix": {"index": 2, "color": "#e8ebef"},
+                      "Remediate if verified": {"index": 2, "color": "#e8ebef"},
                       "Verify": {"index": 3, "color": "#e8ebef"},
                       "Roll back": {"index": 4, "color": "#f4c46a"}
                     }
@@ -718,7 +678,7 @@
     },
     {
       "datasource": {"type": "grafana-postgresql-datasource", "uid": "rca-postgres"},
-      "description": "Bar = engine ranking score (compares suspects). DoWhy rows show a signed causal attribution instead, which is not a probability. Trust = how much to rely on it. Changing first is the strongest single clue.",
+      "description": "Ranking scores compare suspects. DoWhy displays signed attribution separately. An inconclusive result marks every suspect as unconfirmed.",
       "gridPos": {"h": 9, "w": 24, "x": 0, "y": 27},
       "id": 9,
       "title": "All suspects, ranked",
@@ -730,7 +690,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH selected AS (SELECT COALESCE(NULLIF('${incident_id}', '__latest__')::uuid, (SELECT id FROM incidents ORDER BY detected_at DESC LIMIT 1)) AS id), onset AS (SELECT candidate_id, min(value) AS delay FROM evidence_items WHERE incident_id = (SELECT id FROM selected) AND evidence_type = 'temporal_precedence' GROUP BY candidate_id) SELECT cr.rank, replace(cr.entity_id, '->', ' → ') AS suspect, CASE cr.entity_type WHEN 'dependency_edge' THEN 'Connection' WHEN 'service' THEN 'Service' WHEN 'service_instance' THEN 'Instance' WHEN 'database' THEN 'Database' WHEN 'queue' THEN 'Queue' WHEN 'cache' THEN 'Cache' WHEN 'host' THEN 'Host' WHEN 'external' THEN 'Outside load' WHEN 'no_fault' THEN 'No fault' ELSE initcap(replace(cr.entity_type, '_', ' ')) END AS kind, CASE cr.fault_class WHEN 'dependency_unreachable' THEN 'Can''t reach a dependency' WHEN 'service_error' THEN 'Returning errors' WHEN 'conditional_service_error' THEN 'Returning errors for some requests' WHEN 'resource_saturation' THEN 'Running out of capacity' WHEN 'queue_lag' THEN 'Queue falling behind' WHEN 'database_lock' THEN 'Stuck on database locks' WHEN 'workload_spike' THEN 'Traffic spike' WHEN 'cache_failure' THEN 'Cache failing' WHEN 'memory_leak' THEN 'Leaking memory' WHEN 'garbage_collection_pause' THEN 'Pausing for garbage collection' WHEN 'readiness_failure' THEN 'Failing health checks' WHEN 'dependency_latency' THEN 'Slow to answer' WHEN 'conditional_dependency_latency' THEN 'Slow for some requests' WHEN 'no_fault' THEN 'No fault' ELSE initcap(replace(COALESCE(cr.fault_class, 'unknown'), '_', ' ')) END AS what_went_wrong, CASE WHEN cr.model_version LIKE 'dowhy-gcm-%' THEN NULL ELSE COALESCE(cr.probability, cr.score) END AS score, CASE WHEN cr.model_version LIKE 'dowhy-gcm-%' THEN round(cr.score::numeric, 3) END AS attribution, CASE cr.confidence WHEN 'high' THEN 'Strong' WHEN 'medium' THEN 'Likely' WHEN 'low' THEN 'Weak lead' ELSE 'Inconclusive' END AS trust, CASE WHEN o.delay IS NULL THEN 'Unknown' WHEN o.delay = 0 THEN 'Yes, changed first' ELSE CASE WHEN (o.delay) IS NULL THEN NULL WHEN (o.delay) < 60 THEN round(o.delay)::text || ' s' WHEN (o.delay) < 3600 THEN floor((o.delay) / 60)::text || ' min ' || round(mod((o.delay)::numeric, 60))::text || ' s' WHEN (o.delay) < 86400 THEN floor((o.delay) / 3600)::text || ' h ' || floor(mod((o.delay)::numeric, 3600) / 60)::text || ' min' ELSE floor((o.delay) / 86400)::text || ' days' END || ' later' END AS started_first, CASE WHEN cr.entity_type = 'dependency_edge' THEN split_part(cr.entity_id, '->', 1) ELSE cr.entity_id END AS trace_service FROM candidate_rankings cr LEFT JOIN onset o ON o.candidate_id = cr.id WHERE cr.incident_id = (SELECT id FROM selected) ORDER BY cr.rank LIMIT 15",
+          "rawSql": "WITH selected AS (SELECT COALESCE(NULLIF('${incident_id}', '__latest__')::uuid, (SELECT id FROM incidents ORDER BY detected_at DESC LIMIT 1)) AS id), onset AS (SELECT candidate_id, min(value) AS delay FROM evidence_items WHERE incident_id = (SELECT id FROM selected) AND evidence_type = 'temporal_precedence' GROUP BY candidate_id) SELECT cr.rank, replace(cr.entity_id, '->', ' → ') AS suspect, CASE cr.entity_type WHEN 'dependency_edge' THEN 'Connection' WHEN 'service' THEN 'Service' WHEN 'service_instance' THEN 'Instance' WHEN 'database' THEN 'Database' WHEN 'queue' THEN 'Queue' WHEN 'cache' THEN 'Cache' WHEN 'host' THEN 'Host' WHEN 'external' THEN 'Outside load' WHEN 'no_fault' THEN 'No fault' ELSE initcap(replace(cr.entity_type, '_', ' ')) END AS kind, CASE WHEN cr.model_version LIKE 'dowhy-gcm-%' THEN 'Latency attribution' ELSE CASE cr.fault_class WHEN 'dependency_unreachable' THEN 'Can''t reach a dependency' WHEN 'service_error' THEN 'Returning errors' WHEN 'conditional_service_error' THEN 'Returning errors for some requests' WHEN 'resource_saturation' THEN 'Running out of capacity' WHEN 'queue_lag' THEN 'Queue falling behind' WHEN 'database_lock' THEN 'Stuck on database locks' WHEN 'workload_spike' THEN 'Traffic spike' WHEN 'cache_failure' THEN 'Cache failing' WHEN 'memory_leak' THEN 'Leaking memory' WHEN 'garbage_collection_pause' THEN 'Pausing for garbage collection' WHEN 'readiness_failure' THEN 'Failing health checks' WHEN 'dependency_latency' THEN 'Slow to answer' WHEN 'conditional_dependency_latency' THEN 'Slow for some requests' WHEN 'no_fault' THEN 'No fault' ELSE initcap(replace(COALESCE(cr.fault_class, 'unknown'), '_', ' ')) END END AS what_went_wrong, CASE WHEN cr.model_version LIKE 'dowhy-gcm-%' THEN NULL ELSE COALESCE(cr.probability, cr.score) END AS score, CASE WHEN cr.model_version LIKE 'dowhy-gcm-%' THEN round(cr.score::numeric, 3) END AS attribution, CASE WHEN EXISTS (SELECT 1 FROM candidate_rankings WHERE incident_id = (SELECT id FROM selected) AND entity_type = 'system' AND entity_id = 'inconclusive') THEN 'Unconfirmed' ELSE CASE cr.confidence WHEN 'high' THEN 'Strong' WHEN 'medium' THEN 'Likely' WHEN 'low' THEN 'Weak lead' ELSE 'Inconclusive' END END AS trust, CASE WHEN o.delay IS NULL THEN 'Unknown' WHEN o.delay = 0 THEN 'Yes, changed first' ELSE CASE WHEN (o.delay) IS NULL THEN NULL WHEN (o.delay) < 60 THEN round(o.delay)::text || ' s' WHEN (o.delay) < 3600 THEN floor((o.delay) / 60)::text || ' min ' || round(mod((o.delay)::numeric, 60))::text || ' s' WHEN (o.delay) < 86400 THEN floor((o.delay) / 3600)::text || ' h ' || floor(mod((o.delay)::numeric, 3600) / 60)::text || ' min' ELSE floor((o.delay) / 86400)::text || ' days' END || ' later' END AS started_first, CASE WHEN cr.entity_type = 'dependency_edge' THEN split_part(cr.entity_id, '->', 1) ELSE cr.entity_id END AS trace_service FROM candidate_rankings cr LEFT JOIN onset o ON o.candidate_id = cr.id WHERE cr.incident_id = (SELECT id FROM selected) AND NOT (cr.entity_type = 'system' AND cr.entity_id = 'inconclusive') ORDER BY cr.rank LIMIT 15",
           "refId": "A"
         }
       ],
@@ -770,7 +730,7 @@
           },
           {
             "matcher": {"id": "byName", "options": "what_went_wrong"},
-            "properties": [{"id": "displayName", "value": "What went wrong"}]
+            "properties": [{"id": "displayName", "value": "Ranker label"}]
           },
           {
             "matcher": {"id": "byName", "options": "score"},
@@ -813,7 +773,7 @@
                       "Strong": {"index": 0, "color": "#2f6b4c"},
                       "Likely": {"index": 1, "color": "#8a6a1f"},
                       "Weak lead": {"index": 2, "color": "#3a4350"},
-                      "Inconclusive": {"index": 3, "color": "#3a4350"}
+                      "Inconclusive": {"index": 3, "color": "#3a4350"}, "Unconfirmed": {"index": 4, "color": "#3a4350"}
                     }
                   }
                 ]
@@ -849,10 +809,10 @@
     },
     {
       "datasource": {"type": "grafana-postgresql-datasource", "uid": "rca-postgres"},
-      "description": "Evidence for and against the top suspect, in plain words. The last column keeps the raw values.",
+      "description": "Supporting and contradicting evidence for a leading suspect, when the ranker identifies one.",
       "gridPos": {"h": 8, "w": 24, "x": 0, "y": 36},
       "id": 10,
-      "title": "Why #1 ranks first",
+      "title": "Evidence for the leading suspect",
       "type": "table",
       "pluginVersion": "11.5.2",
       "targets": [
@@ -861,7 +821,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH selected AS (SELECT COALESCE(NULLIF('${incident_id}', '__latest__')::uuid, (SELECT id FROM incidents ORDER BY detected_at DESC LIMIT 1)) AS id), top AS (SELECT * FROM candidate_rankings WHERE incident_id = (SELECT id FROM selected) ORDER BY rank LIMIT 1), ev AS (SELECT * FROM evidence_items WHERE candidate_id = (SELECT id FROM top)) SELECT verdict, finding, raw FROM (SELECT CASE WHEN evidence_type = 'temporal_precedence' THEN CASE WHEN value = 0 THEN 'For' ELSE 'Against' END WHEN evidence_type = 'topology_propagation' THEN CASE WHEN value >= 0.3 THEN 'For' ELSE 'Against' END WHEN evidence_type = 'dependency_health' THEN CASE WHEN value >= 0.05 THEN 'For' ELSE 'Against' END WHEN evidence_type = 'signal_anomaly' THEN 'For' WHEN evidence_type = 'causal_attribution' THEN CASE WHEN contribution > 0 THEN 'For' ELSE 'Against' END ELSE 'Context' END AS verdict, CASE WHEN evidence_type = 'temporal_precedence' THEN CASE WHEN value = 0 THEN 'It was among the first things to change' ELSE 'It went bad ' || CASE WHEN (value) IS NULL THEN NULL WHEN (value) < 60 THEN round(value)::text || ' s' WHEN (value) < 3600 THEN floor((value) / 60)::text || ' min ' || round(mod((value)::numeric, 60))::text || ' s' WHEN (value) < 86400 THEN floor((value) / 3600)::text || ' h ' || floor(mod((value)::numeric, 3600) / 60)::text || ' min' ELSE floor((value) / 86400)::text || ' days' END || ' after the first anomaly' END WHEN evidence_type = 'topology_propagation' THEN CASE WHEN details ? 'covered' THEN 'It explains ' || jsonb_array_length(details->'covered')::text || ' of ' || (jsonb_array_length(details->'covered') + jsonb_array_length(COALESCE(details->'uncovered', '[]'::jsonb)))::text || ' affected components (' || round(100 * value)::text || '% of the spread)' ELSE 'It explains ' || round(100 * value)::text || '% of the spread' END WHEN evidence_type = 'dependency_health' THEN round(100 * value)::text || '% of calls on this link failed' || COALESCE(' (' || (details->>'request_count') || ' requests)', '') WHEN evidence_type = 'causal_attribution' THEN 'DoWhy attributes ' || round(contribution::numeric, 3)::text || ' of the entry-point latency change to it (signed attribution, not a probability)' WHEN signal_name = 'latency_ms_p50' THEN 'Typical response time rose to ' || CASE WHEN (value) IS NULL THEN 'n/a' WHEN (value) >= 1000 THEN round(((value) / 1000)::numeric, 1)::text || ' s' WHEN (value) >= 10 THEN to_char(round((value)::numeric), 'FM999,999') || ' ms' ELSE round((value)::numeric, 1)::text || ' ms' END || ' (normal ' || CASE WHEN (baseline) IS NULL THEN 'n/a' WHEN (baseline) >= 1000 THEN round(((baseline) / 1000)::numeric, 1)::text || ' s' WHEN (baseline) >= 10 THEN to_char(round((baseline)::numeric), 'FM999,999') || ' ms' ELSE round((baseline)::numeric, 1)::text || ' ms' END || ')' WHEN signal_name = 'latency_ms_p95' THEN 'Slowest 5% of calls rose to ' || CASE WHEN (value) IS NULL THEN 'n/a' WHEN (value) >= 1000 THEN round(((value) / 1000)::numeric, 1)::text || ' s' WHEN (value) >= 10 THEN to_char(round((value)::numeric), 'FM999,999') || ' ms' ELSE round((value)::numeric, 1)::text || ' ms' END || ' (normal ' || CASE WHEN (baseline) IS NULL THEN 'n/a' WHEN (baseline) >= 1000 THEN round(((baseline) / 1000)::numeric, 1)::text || ' s' WHEN (baseline) >= 10 THEN to_char(round((baseline)::numeric), 'FM999,999') || ' ms' ELSE round((baseline)::numeric, 1)::text || ' ms' END || ')' WHEN signal_name = 'latency_ms_p99' THEN 'Slowest 1% of calls rose to ' || CASE WHEN (value) IS NULL THEN 'n/a' WHEN (value) >= 1000 THEN round(((value) / 1000)::numeric, 1)::text || ' s' WHEN (value) >= 10 THEN to_char(round((value)::numeric), 'FM999,999') || ' ms' ELSE round((value)::numeric, 1)::text || ' ms' END || ' (normal ' || CASE WHEN (baseline) IS NULL THEN 'n/a' WHEN (baseline) >= 1000 THEN round(((baseline) / 1000)::numeric, 1)::text || ' s' WHEN (baseline) >= 10 THEN to_char(round((baseline)::numeric), 'FM999,999') || ' ms' ELSE round((baseline)::numeric, 1)::text || ' ms' END || ')' WHEN signal_name = 'cpu_percent' THEN 'CPU use rose to ' || round(value::numeric, 1)::text || '% (normal ' || round(COALESCE(baseline, 0)::numeric, 1)::text || '%)' WHEN signal_name = 'memory_bytes' THEN 'Memory use rose to ' || round((value / 1048576)::numeric)::text || ' MB (normal ' || round((COALESCE(baseline, 0) / 1048576)::numeric)::text || ' MB)' WHEN signal_name = 'error_rate' THEN 'Error rate rose to ' || round(100 * value)::text || '% (normal ' || round(100 * COALESCE(baseline, 0))::text || '%)' ELSE COALESCE(summary, replace(COALESCE(signal_name, evidence_type), '_', ' ') || ' moved to ' || round(value::numeric, 2)::text || COALESCE(' (normal ' || round(baseline::numeric, 2)::text || ')', '')) END AS finding, COALESCE(signal_name, evidence_type) || ' = ' || round(value::numeric, 3)::text || COALESCE(' · baseline ' || round(baseline::numeric, 3)::text, '') || COALESCE(' · weight ' || round(contribution::numeric, 3)::text, '') AS raw, COALESCE(contribution, 0) AS weight FROM ev UNION ALL SELECT 'Caution', 'Normal values were still being learned (baseline 0), so these jumps may be overstated', 'cold-start baseline', -1 WHERE EXISTS (SELECT 1 FROM ev WHERE evidence_type = 'signal_anomaly' AND baseline = 0)) x ORDER BY CASE verdict WHEN 'For' THEN 0 WHEN 'Against' THEN 1 WHEN 'Caution' THEN 2 ELSE 3 END, weight DESC",
+          "rawSql": "WITH selected AS (SELECT COALESCE(NULLIF('${incident_id}', '__latest__')::uuid, (SELECT id FROM incidents ORDER BY detected_at DESC LIMIT 1)) AS id), top AS (SELECT * FROM candidate_rankings WHERE incident_id = (SELECT id FROM selected) AND NOT EXISTS (SELECT 1 FROM candidate_rankings WHERE incident_id = (SELECT id FROM selected) AND entity_type = 'system' AND entity_id = 'inconclusive') ORDER BY rank LIMIT 1), ev AS (SELECT * FROM evidence_items WHERE candidate_id = (SELECT id FROM top)) SELECT verdict, finding, raw FROM (SELECT CASE WHEN evidence_type = 'temporal_precedence' THEN CASE WHEN value = 0 THEN 'For' ELSE 'Against' END WHEN evidence_type = 'topology_propagation' THEN CASE WHEN value >= 0.3 THEN 'For' ELSE 'Against' END WHEN evidence_type = 'dependency_health' THEN CASE WHEN value >= 0.05 THEN 'For' ELSE 'Against' END WHEN evidence_type = 'signal_anomaly' THEN 'For' WHEN evidence_type = 'causal_attribution' THEN CASE WHEN contribution > 0 THEN 'For' ELSE 'Against' END ELSE 'Context' END AS verdict, CASE WHEN evidence_type = 'temporal_precedence' THEN CASE WHEN value = 0 THEN 'It was among the first things to change' ELSE 'It went bad ' || CASE WHEN (value) IS NULL THEN NULL WHEN (value) < 60 THEN round(value)::text || ' s' WHEN (value) < 3600 THEN floor((value) / 60)::text || ' min ' || round(mod((value)::numeric, 60))::text || ' s' WHEN (value) < 86400 THEN floor((value) / 3600)::text || ' h ' || floor(mod((value)::numeric, 3600) / 60)::text || ' min' ELSE floor((value) / 86400)::text || ' days' END || ' after the first anomaly' END WHEN evidence_type = 'topology_propagation' THEN CASE WHEN details ? 'covered' THEN 'It explains ' || jsonb_array_length(details->'covered')::text || ' of ' || (jsonb_array_length(details->'covered') + jsonb_array_length(COALESCE(details->'uncovered', '[]'::jsonb)))::text || ' affected components (' || round(100 * value)::text || '% of the spread)' ELSE 'It explains ' || round(100 * value)::text || '% of the spread' END WHEN evidence_type = 'dependency_health' THEN round(100 * value)::text || '% of calls on this link failed' || COALESCE(' (' || (details->>'request_count') || ' requests)', '') WHEN evidence_type = 'causal_attribution' THEN 'DoWhy attributes ' || round(contribution::numeric, 3)::text || ' of the entry-point latency change to it (signed attribution, not a probability)' WHEN signal_name = 'latency_ms_p50' THEN 'Typical response time rose to ' || CASE WHEN (value) IS NULL THEN 'n/a' WHEN (value) >= 1000 THEN round(((value) / 1000)::numeric, 1)::text || ' s' WHEN (value) >= 10 THEN to_char(round((value)::numeric), 'FM999,999') || ' ms' ELSE round((value)::numeric, 1)::text || ' ms' END || ' (normal ' || CASE WHEN (baseline) IS NULL THEN 'n/a' WHEN (baseline) >= 1000 THEN round(((baseline) / 1000)::numeric, 1)::text || ' s' WHEN (baseline) >= 10 THEN to_char(round((baseline)::numeric), 'FM999,999') || ' ms' ELSE round((baseline)::numeric, 1)::text || ' ms' END || ')' WHEN signal_name = 'latency_ms_p95' THEN 'Slowest 5% of calls rose to ' || CASE WHEN (value) IS NULL THEN 'n/a' WHEN (value) >= 1000 THEN round(((value) / 1000)::numeric, 1)::text || ' s' WHEN (value) >= 10 THEN to_char(round((value)::numeric), 'FM999,999') || ' ms' ELSE round((value)::numeric, 1)::text || ' ms' END || ' (normal ' || CASE WHEN (baseline) IS NULL THEN 'n/a' WHEN (baseline) >= 1000 THEN round(((baseline) / 1000)::numeric, 1)::text || ' s' WHEN (baseline) >= 10 THEN to_char(round((baseline)::numeric), 'FM999,999') || ' ms' ELSE round((baseline)::numeric, 1)::text || ' ms' END || ')' WHEN signal_name = 'latency_ms_p99' THEN 'Slowest 1% of calls rose to ' || CASE WHEN (value) IS NULL THEN 'n/a' WHEN (value) >= 1000 THEN round(((value) / 1000)::numeric, 1)::text || ' s' WHEN (value) >= 10 THEN to_char(round((value)::numeric), 'FM999,999') || ' ms' ELSE round((value)::numeric, 1)::text || ' ms' END || ' (normal ' || CASE WHEN (baseline) IS NULL THEN 'n/a' WHEN (baseline) >= 1000 THEN round(((baseline) / 1000)::numeric, 1)::text || ' s' WHEN (baseline) >= 10 THEN to_char(round((baseline)::numeric), 'FM999,999') || ' ms' ELSE round((baseline)::numeric, 1)::text || ' ms' END || ')' WHEN signal_name = 'cpu_percent' THEN 'CPU use rose to ' || round(value::numeric, 1)::text || '% (normal ' || round(COALESCE(baseline, 0)::numeric, 1)::text || '%)' WHEN signal_name = 'memory_bytes' THEN 'Memory use rose to ' || round((value / 1048576)::numeric)::text || ' MB (normal ' || round((COALESCE(baseline, 0) / 1048576)::numeric)::text || ' MB)' WHEN signal_name = 'error_rate' THEN 'Error rate rose to ' || round(100 * value)::text || '% (normal ' || round(100 * COALESCE(baseline, 0))::text || '%)' ELSE COALESCE(summary, replace(COALESCE(signal_name, evidence_type), '_', ' ') || ' moved to ' || round(value::numeric, 2)::text || COALESCE(' (normal ' || round(baseline::numeric, 2)::text || ')', '')) END AS finding, COALESCE(signal_name, evidence_type) || ' = ' || round(value::numeric, 3)::text || COALESCE(' · baseline ' || round(baseline::numeric, 3)::text, '') || COALESCE(' · weight ' || round(contribution::numeric, 3)::text, '') AS raw, COALESCE(contribution, 0) AS weight FROM ev UNION ALL SELECT 'Caution', 'Normal values were still being learned (baseline 0), so these jumps may be overstated', 'cold-start baseline', -1 WHERE EXISTS (SELECT 1 FROM ev WHERE evidence_type = 'signal_anomaly' AND baseline = 0) UNION ALL SELECT 'Caution', 'The diagnosis is inconclusive. Compare suspects using the timeline and investigative guidance.', NULL, -1 WHERE EXISTS (SELECT 1 FROM candidate_rankings WHERE incident_id = (SELECT id FROM selected) AND entity_type = 'system' AND entity_id = 'inconclusive')) x ORDER BY CASE verdict WHEN 'For' THEN 0 WHEN 'Against' THEN 1 WHEN 'Caution' THEN 2 ELSE 3 END, weight DESC",
           "refId": "A"
         }
       ],
@@ -1014,7 +974,7 @@
     },
     {
       "datasource": {"type": "grafana-postgresql-datasource", "uid": "rca-postgres"},
-      "description": "Only connections touching the top five suspects. Red = suspect #1, amber = other suspects. Node number = time after the first anomaly.",
+      "description": "Connections touching the top five suspects. An inconclusive result gives all suspects the same amber highlight. Node numbers show time after the first anomaly.",
       "gridPos": {"h": 13, "w": 12, "x": 12, "y": 45},
       "id": 13,
       "title": "Where the suspects sit",
@@ -1026,7 +986,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH selected AS (SELECT COALESCE(NULLIF('${incident_id}', '__latest__')::uuid, (SELECT id FROM incidents ORDER BY detected_at DESC LIMIT 1)) AS id), inc AS (SELECT * FROM incidents WHERE id = (SELECT id FROM selected)), onset AS (SELECT candidate_id, min(value) AS delay FROM evidence_items WHERE incident_id = (SELECT id FROM selected) AND evidence_type = 'temporal_precedence' GROUP BY candidate_id), target AS (SELECT started_at - interval '5 minutes' AS from_at, COALESCE(ended_at, now()) + interval '2 minutes' AS to_at, run_id FROM inc), sus AS (SELECT cr.rank, cr.entity_id, cr.entity_type FROM candidate_rankings cr WHERE cr.incident_id = (SELECT id FROM selected) AND cr.rank <= 5), sus_svc AS (SELECT DISTINCT unnest(CASE WHEN entity_type = 'dependency_edge' THEN string_to_array(entity_id, '->') ELSE ARRAY[entity_id] END) AS svc FROM sus), latest_edges AS (SELECT DISTINCT ON (source_service, target_service) source_service, target_service, request_count, error_rate, latency_ms_p95, protocol FROM dependency_edges, target WHERE bucket_start BETWEEN target.from_at AND target.to_at AND (target.run_id IS NULL OR dependency_edges.run_id = target.run_id) ORDER BY source_service, target_service, bucket_start DESC), shown AS (SELECT e.*, (SELECT min(rank) FROM sus WHERE sus.entity_id = e.source_service || '->' || e.target_service) AS edge_rank FROM latest_edges e WHERE e.source_service IN (SELECT svc FROM sus_svc) OR e.target_service IN (SELECT svc FROM sus_svc)), times AS (SELECT key AS entity, value::timestamptz AS at FROM inc, jsonb_each_text(inc.metadata->'anomaly_times')), nodes AS (SELECT source_service AS id FROM shown UNION SELECT target_service FROM shown) SELECT n.id, n.id AS title, CASE WHEN s.rank IS NOT NULL THEN 'suspect #' || s.rank WHEN t.at = (SELECT min(at) FROM times) THEN 'changed first' WHEN t.at IS NOT NULL THEN 'abnormal' ELSE 'normal' END AS subtitle, CASE WHEN t.at IS NULL THEN 'normal' ELSE '+' || CASE WHEN (EXTRACT(EPOCH FROM t.at - (SELECT min(at) FROM times))) IS NULL THEN NULL WHEN (EXTRACT(EPOCH FROM t.at - (SELECT min(at) FROM times))) < 60 THEN round(EXTRACT(EPOCH FROM t.at - (SELECT min(at) FROM times)))::text || ' s' WHEN (EXTRACT(EPOCH FROM t.at - (SELECT min(at) FROM times))) < 3600 THEN floor((EXTRACT(EPOCH FROM t.at - (SELECT min(at) FROM times))) / 60)::text || ' min ' || round(mod((EXTRACT(EPOCH FROM t.at - (SELECT min(at) FROM times)))::numeric, 60))::text || ' s' WHEN (EXTRACT(EPOCH FROM t.at - (SELECT min(at) FROM times))) < 86400 THEN floor((EXTRACT(EPOCH FROM t.at - (SELECT min(at) FROM times))) / 3600)::text || ' h ' || floor(mod((EXTRACT(EPOCH FROM t.at - (SELECT min(at) FROM times)))::numeric, 3600) / 60)::text || ' min' ELSE floor((EXTRACT(EPOCH FROM t.at - (SELECT min(at) FROM times))) / 86400)::text || ' days' END END AS mainstat, CASE WHEN s.rank = 1 THEN '#ff8f80' WHEN s.rank IS NOT NULL THEN '#f4c46a' WHEN t.at IS NOT NULL THEN '#a3adba' ELSE '#5fd19b' END AS color FROM nodes n LEFT JOIN (SELECT entity_id, min(rank) AS rank FROM sus WHERE entity_type <> 'dependency_edge' GROUP BY entity_id) s ON s.entity_id = n.id LEFT JOIN times t ON t.entity = n.id",
+          "rawSql": "WITH selected AS (SELECT COALESCE(NULLIF('${incident_id}', '__latest__')::uuid, (SELECT id FROM incidents ORDER BY detected_at DESC LIMIT 1)) AS id), inc AS (SELECT * FROM incidents WHERE id = (SELECT id FROM selected)), onset AS (SELECT candidate_id, min(value) AS delay FROM evidence_items WHERE incident_id = (SELECT id FROM selected) AND evidence_type = 'temporal_precedence' GROUP BY candidate_id), target AS (SELECT started_at - interval '5 minutes' AS from_at, COALESCE(ended_at, now()) + interval '2 minutes' AS to_at, run_id FROM inc), sus AS (SELECT cr.rank, cr.entity_id, cr.entity_type FROM candidate_rankings cr WHERE cr.incident_id = (SELECT id FROM selected) AND cr.rank <= 5 AND NOT (cr.entity_type = 'system' AND cr.entity_id = 'inconclusive')), sus_svc AS (SELECT DISTINCT unnest(CASE WHEN entity_type = 'dependency_edge' THEN string_to_array(entity_id, '->') ELSE ARRAY[entity_id] END) AS svc FROM sus), latest_edges AS (SELECT DISTINCT ON (source_service, target_service) source_service, target_service, request_count, error_rate, latency_ms_p95, protocol FROM dependency_edges, target WHERE bucket_start BETWEEN target.from_at AND target.to_at AND (target.run_id IS NULL OR dependency_edges.run_id = target.run_id) ORDER BY source_service, target_service, bucket_start DESC), shown AS (SELECT e.*, (SELECT min(rank) FROM sus WHERE sus.entity_id = e.source_service || '->' || e.target_service) AS edge_rank FROM latest_edges e WHERE e.source_service IN (SELECT svc FROM sus_svc) OR e.target_service IN (SELECT svc FROM sus_svc)), times AS (SELECT key AS entity, value::timestamptz AS at FROM inc, jsonb_each_text(inc.metadata->'anomaly_times')), nodes AS (SELECT source_service AS id FROM shown UNION SELECT target_service FROM shown) SELECT n.id, n.id AS title, CASE WHEN s.rank IS NOT NULL THEN 'suspect #' || s.rank WHEN t.at = (SELECT min(at) FROM times) THEN 'changed first' WHEN t.at IS NOT NULL THEN 'abnormal' ELSE 'normal' END AS subtitle, CASE WHEN t.at IS NULL THEN 'normal' ELSE '+' || CASE WHEN (EXTRACT(EPOCH FROM t.at - (SELECT min(at) FROM times))) IS NULL THEN NULL WHEN (EXTRACT(EPOCH FROM t.at - (SELECT min(at) FROM times))) < 60 THEN round(EXTRACT(EPOCH FROM t.at - (SELECT min(at) FROM times)))::text || ' s' WHEN (EXTRACT(EPOCH FROM t.at - (SELECT min(at) FROM times))) < 3600 THEN floor((EXTRACT(EPOCH FROM t.at - (SELECT min(at) FROM times))) / 60)::text || ' min ' || round(mod((EXTRACT(EPOCH FROM t.at - (SELECT min(at) FROM times)))::numeric, 60))::text || ' s' WHEN (EXTRACT(EPOCH FROM t.at - (SELECT min(at) FROM times))) < 86400 THEN floor((EXTRACT(EPOCH FROM t.at - (SELECT min(at) FROM times))) / 3600)::text || ' h ' || floor(mod((EXTRACT(EPOCH FROM t.at - (SELECT min(at) FROM times)))::numeric, 3600) / 60)::text || ' min' ELSE floor((EXTRACT(EPOCH FROM t.at - (SELECT min(at) FROM times))) / 86400)::text || ' days' END END AS mainstat, CASE WHEN s.rank = 1 AND NOT EXISTS (SELECT 1 FROM candidate_rankings WHERE incident_id = (SELECT id FROM selected) AND entity_type = 'system' AND entity_id = 'inconclusive') THEN '#ff8f80' WHEN s.rank IS NOT NULL THEN '#f4c46a' WHEN t.at IS NOT NULL THEN '#a3adba' ELSE '#5fd19b' END AS color FROM nodes n LEFT JOIN (SELECT entity_id, min(rank) AS rank FROM sus WHERE entity_type <> 'dependency_edge' GROUP BY entity_id) s ON s.entity_id = n.id LEFT JOIN times t ON t.entity = n.id",
           "refId": "nodes"
         },
         {
@@ -1034,7 +994,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH selected AS (SELECT COALESCE(NULLIF('${incident_id}', '__latest__')::uuid, (SELECT id FROM incidents ORDER BY detected_at DESC LIMIT 1)) AS id), inc AS (SELECT * FROM incidents WHERE id = (SELECT id FROM selected)), onset AS (SELECT candidate_id, min(value) AS delay FROM evidence_items WHERE incident_id = (SELECT id FROM selected) AND evidence_type = 'temporal_precedence' GROUP BY candidate_id), target AS (SELECT started_at - interval '5 minutes' AS from_at, COALESCE(ended_at, now()) + interval '2 minutes' AS to_at, run_id FROM inc), sus AS (SELECT cr.rank, cr.entity_id, cr.entity_type FROM candidate_rankings cr WHERE cr.incident_id = (SELECT id FROM selected) AND cr.rank <= 5), sus_svc AS (SELECT DISTINCT unnest(CASE WHEN entity_type = 'dependency_edge' THEN string_to_array(entity_id, '->') ELSE ARRAY[entity_id] END) AS svc FROM sus), latest_edges AS (SELECT DISTINCT ON (source_service, target_service) source_service, target_service, request_count, error_rate, latency_ms_p95, protocol FROM dependency_edges, target WHERE bucket_start BETWEEN target.from_at AND target.to_at AND (target.run_id IS NULL OR dependency_edges.run_id = target.run_id) ORDER BY source_service, target_service, bucket_start DESC), shown AS (SELECT e.*, (SELECT min(rank) FROM sus WHERE sus.entity_id = e.source_service || '->' || e.target_service) AS edge_rank FROM latest_edges e WHERE e.source_service IN (SELECT svc FROM sus_svc) OR e.target_service IN (SELECT svc FROM sus_svc)), times AS (SELECT key AS entity, value::timestamptz AS at FROM inc, jsonb_each_text(inc.metadata->'anomaly_times')) SELECT source_service || '->' || target_service AS id, source_service AS source, target_service AS target, round(100 * error_rate)::text || '% failing' AS mainstat, COALESCE(round(latency_ms_p95)::text, 'n/a') || ' ms p95 · ' || request_count::text || ' calls' AS secondarystat, CASE WHEN edge_rank = 1 THEN '#ff8f80' WHEN edge_rank IS NOT NULL THEN '#f4c46a' WHEN error_rate >= 0.20 THEN '#c96a5f' WHEN error_rate >= 0.05 THEN '#b38a3e' ELSE '#4a5563' END AS color, CASE WHEN edge_rank IS NOT NULL THEN 4 ELSE 1 END AS thickness, protocol AS detail__protocol FROM shown",
+          "rawSql": "WITH selected AS (SELECT COALESCE(NULLIF('${incident_id}', '__latest__')::uuid, (SELECT id FROM incidents ORDER BY detected_at DESC LIMIT 1)) AS id), inc AS (SELECT * FROM incidents WHERE id = (SELECT id FROM selected)), onset AS (SELECT candidate_id, min(value) AS delay FROM evidence_items WHERE incident_id = (SELECT id FROM selected) AND evidence_type = 'temporal_precedence' GROUP BY candidate_id), target AS (SELECT started_at - interval '5 minutes' AS from_at, COALESCE(ended_at, now()) + interval '2 minutes' AS to_at, run_id FROM inc), sus AS (SELECT cr.rank, cr.entity_id, cr.entity_type FROM candidate_rankings cr WHERE cr.incident_id = (SELECT id FROM selected) AND cr.rank <= 5 AND NOT (cr.entity_type = 'system' AND cr.entity_id = 'inconclusive')), sus_svc AS (SELECT DISTINCT unnest(CASE WHEN entity_type = 'dependency_edge' THEN string_to_array(entity_id, '->') ELSE ARRAY[entity_id] END) AS svc FROM sus), latest_edges AS (SELECT DISTINCT ON (source_service, target_service) source_service, target_service, request_count, error_rate, latency_ms_p95, protocol FROM dependency_edges, target WHERE bucket_start BETWEEN target.from_at AND target.to_at AND (target.run_id IS NULL OR dependency_edges.run_id = target.run_id) ORDER BY source_service, target_service, bucket_start DESC), shown AS (SELECT e.*, (SELECT min(rank) FROM sus WHERE sus.entity_id = e.source_service || '->' || e.target_service) AS edge_rank FROM latest_edges e WHERE e.source_service IN (SELECT svc FROM sus_svc) OR e.target_service IN (SELECT svc FROM sus_svc)), times AS (SELECT key AS entity, value::timestamptz AS at FROM inc, jsonb_each_text(inc.metadata->'anomaly_times')) SELECT source_service || '->' || target_service AS id, source_service AS source, target_service AS target, round(100 * error_rate)::text || '% failing' AS mainstat, COALESCE(round(latency_ms_p95)::text, 'n/a') || ' ms p95 · ' || request_count::text || ' calls' AS secondarystat, CASE WHEN edge_rank = 1 AND NOT EXISTS (SELECT 1 FROM candidate_rankings WHERE incident_id = (SELECT id FROM selected) AND entity_type = 'system' AND entity_id = 'inconclusive') THEN '#ff8f80' WHEN edge_rank IS NOT NULL THEN '#f4c46a' WHEN error_rate >= 0.20 THEN '#c96a5f' WHEN error_rate >= 0.05 THEN '#b38a3e' ELSE '#4a5563' END AS color, CASE WHEN edge_rank IS NOT NULL THEN 4 ELSE 1 END AS thickness, protocol AS detail__protocol FROM shown",
           "refId": "edges"
         }
       ],
@@ -1066,7 +1026,7 @@
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "SELECT detected_at AS detected, CASE WHEN status IN ('open', 'monitoring') AND detected_at < now() - interval '1 day' THEN 'stale' ELSE status END AS status, severity, summary, replace(COALESCE(top_entity_id, 'awaiting analysis'), '->', ' → ') AS top_suspect, CASE top_fault_class WHEN 'dependency_unreachable' THEN 'Can''t reach a dependency' WHEN 'service_error' THEN 'Returning errors' WHEN 'conditional_service_error' THEN 'Returning errors for some requests' WHEN 'resource_saturation' THEN 'Running out of capacity' WHEN 'queue_lag' THEN 'Queue falling behind' WHEN 'database_lock' THEN 'Stuck on database locks' WHEN 'workload_spike' THEN 'Traffic spike' WHEN 'cache_failure' THEN 'Cache failing' WHEN 'memory_leak' THEN 'Leaking memory' WHEN 'garbage_collection_pause' THEN 'Pausing for garbage collection' WHEN 'readiness_failure' THEN 'Failing health checks' WHEN 'dependency_latency' THEN 'Slow to answer' WHEN 'conditional_dependency_latency' THEN 'Slow for some requests' WHEN 'no_fault' THEN 'No fault' ELSE initcap(replace(COALESCE(top_fault_class, 'unknown'), '_', ' ')) END AS failure_type, id::text AS id FROM v_incident_overview WHERE $__timeFilter(detected_at) OR status IN ('open', 'monitoring') ORDER BY detected_at DESC LIMIT 50",
+              "rawSql": "SELECT detected_at AS detected, CASE WHEN status IN ('open', 'monitoring') AND detected_at < now() - interval '1 day' THEN 'stale' ELSE status END AS status, severity, summary, CASE WHEN EXISTS (SELECT 1 FROM candidate_rankings WHERE incident_id = overview.id AND entity_type = 'system' AND entity_id = 'inconclusive') THEN 'Inconclusive' ELSE replace(COALESCE(top_entity_id, 'awaiting analysis'), '->', ' → ') END AS top_suspect, CASE WHEN EXISTS (SELECT 1 FROM candidate_rankings WHERE incident_id = overview.id AND entity_type = 'system' AND entity_id = 'inconclusive') THEN NULL WHEN model_version LIKE 'dowhy-gcm-%' THEN 'Latency attribution' ELSE CASE top_fault_class WHEN 'dependency_unreachable' THEN 'Can''t reach a dependency' WHEN 'service_error' THEN 'Returning errors' WHEN 'conditional_service_error' THEN 'Returning errors for some requests' WHEN 'resource_saturation' THEN 'Running out of capacity' WHEN 'queue_lag' THEN 'Queue falling behind' WHEN 'database_lock' THEN 'Stuck on database locks' WHEN 'workload_spike' THEN 'Traffic spike' WHEN 'cache_failure' THEN 'Cache failing' WHEN 'memory_leak' THEN 'Leaking memory' WHEN 'garbage_collection_pause' THEN 'Pausing for garbage collection' WHEN 'readiness_failure' THEN 'Failing health checks' WHEN 'dependency_latency' THEN 'Slow to answer' WHEN 'conditional_dependency_latency' THEN 'Slow for some requests' WHEN 'no_fault' THEN 'No fault' ELSE initcap(replace(COALESCE(top_fault_class, 'unknown'), '_', ' ')) END END AS failure_type, id::text AS id FROM v_incident_overview AS overview WHERE $__timeFilter(detected_at) OR status IN ('open', 'monitoring') ORDER BY detected_at DESC LIMIT 50",
               "refId": "A"
             }
           ],

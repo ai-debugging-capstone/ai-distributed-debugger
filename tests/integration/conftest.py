@@ -27,10 +27,11 @@ class DatabaseHarness:
     client: TestClient
     connection: psycopg.Connection
     database_name: str
+    database_url: str
 
 
 @pytest.fixture
-def postgres_api():
+def postgres_api(request):
     admin_url = os.environ["TEST_POSTGRES_ADMIN_URL"]
     # Settings accepts PostgreSQL URLs, not arbitrary libpq keyword strings.
     Settings(database_url=admin_url, _env_file=None)
@@ -52,6 +53,8 @@ def postgres_api():
                     "name"
                 ] == name
                 for migration in sorted((ROOT / "db" / "init").glob("*.sql")):
+                    if hasattr(request, "param") and int(migration.name[:3]) > request.param:
+                        break
                     connection.execute(migration.read_text(encoding="utf-8"))
                 settings = Settings(
                     database_url=test_url, database_min_pool_size=1, database_max_pool_size=2,
@@ -67,7 +70,7 @@ def postgres_api():
                                 backend_options=backend_options) as client:
                     response = client.get("/health/ready")
                     assert response.status_code == 200, response.text
-                    yield DatabaseHarness(client, connection, name)
+                    yield DatabaseHarness(client, connection, name, test_url)
         finally:
             # Only this fixture's successfully CREATED database can be removed.
             # No DROP ... FORCE: a leaked connection must fail cleanup visibly.

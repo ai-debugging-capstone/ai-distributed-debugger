@@ -52,6 +52,26 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(features["log_error_count"], 1)
         self.assertTrue(all(value == 0 for value in result[0].missingness.values()))
 
+    def test_resource_anomalies_ignore_histogram_totals_and_counters(self) -> None:
+        base = {"service_name": "checkout", "time_unix": datetime(2026, 1, 1, tzinfo=UTC)}
+        [bucket] = aggregate_feature_buckets([], [
+            {**base, "metric_name": "process.cpu.utilization", "metric_type": "histogram", "sum": 0.95},
+            {**base, "metric_name": "process.cpu.utilization", "metric_type": "gauge", "value": 0.35},
+            {**base, "metric_name": "process.memory.usage.bytes", "metric_type": "sum", "value": 10_000},
+            {**base, "metric_name": "jvm.memory.used", "metric_type": "sum", "value": 2000},
+        ], [])
+        self.assertEqual(bucket.value("cpu_percent"), 35)
+        self.assertEqual(bucket.value("memory_bytes"), 2000)
+
+    def test_sub_percent_cpu_gauge_is_not_scaled_to_saturation(self) -> None:
+        base = {"service_name": "checkout", "time_unix": datetime(2026, 1, 1, tzinfo=UTC),
+                "metric_type": "gauge"}
+        [bucket] = aggregate_feature_buckets([], [
+            {**base, "metric_name": "process.cpu.utilization", "metric_unit": "%", "value": 0.95},
+            {**base, "metric_name": "process.cpu.percent", "value": 0.95},
+        ], [])
+        self.assertEqual(bucket.value("cpu_percent"), 0.95)
+
     def test_robust_score_flags_flat_baseline_departure(self) -> None:
         score, baseline = robust_z_score(100, [10] * 10)
         self.assertEqual(baseline, 10)

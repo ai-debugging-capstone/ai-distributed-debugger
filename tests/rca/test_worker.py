@@ -12,6 +12,7 @@ from rca.domain import (
     AnomalyResult,
     CandidateRanking,
     DependencyEdge,
+    EvidenceItem,
     FeatureBucket,
     Incident,
 )
@@ -419,20 +420,23 @@ class WorkerConfigurationTests(unittest.TestCase):
                 return {"id": "runbook-id", "title": "Investigate a service error", "entity_type": "service"}
 
         cursor = Cursor()
+        when = datetime(2026, 1, 1, tzinfo=timezone.utc)
         ranking = CandidateRanking(
-            "service", "checkout", 1, 0.9, 0.8, "high", "service_error", "error_rate=0.9"
+            "service", "checkout", 1, 0.9, 0.8, "high", "service_error", "error_rate=0.9",
+            (EvidenceItem("signal_anomaly", "checkout", when,
+                          "error_rate", 0.9, 0.0, 0.2, {"robust_z": 6}),),
         )
         incident = Incident(
-            datetime(2026, 1, 1, tzinfo=timezone.utc),
-            datetime(2026, 1, 1, tzinfo=timezone.utc),
+            when,
+            when,
             "checkout",
             ["checkout"],
             8,
             "warning",
         )
         RCAWorker._write_recommendation(cursor, incident, [(ranking, 123)])
-        self.assertIn("fault_class=%s", cursor.queries[0][0])
-        self.assertEqual(cursor.queries[0][1][0], "service_error")
+        self.assertIn("fault_class = ANY", cursor.queries[0][0])
+        self.assertEqual(cursor.queries[0][1][0], ["service_error", "general_investigation"])
         self.assertIn("INSERT INTO recommendations", cursor.queries[1][0])
 
     #CK changes
@@ -502,7 +506,7 @@ class WorkerConfigurationTests(unittest.TestCase):
                 self.queries.append((normalized, params))
                 if "INSERT INTO candidate_rankings" in normalized:
                     self.next_row = {"id": 123}
-                elif "SELECT id, title, entity_type FROM runbooks" in normalized:
+                elif "FROM runbooks" in normalized:
                     self.next_row = None
 
             def fetchone(self):
@@ -565,7 +569,7 @@ class WorkerConfigurationTests(unittest.TestCase):
 
                     if "INSERT INTO candidate_rankings" in normalized:
                         self.next_row = {"id": 123}
-                    elif "SELECT id, title, entity_type FROM runbooks" in normalized:
+                    elif "FROM runbooks" in normalized:
                         self.next_row = {
                             "id": "runbook-id",
                             "title": "Investigate a service error",
@@ -614,7 +618,7 @@ class WorkerConfigurationTests(unittest.TestCase):
                 any("INSERT INTO recommendations" in query for query in queries)
             )
             self.assertFalse(
-                any("SELECT id, title, entity_type FROM runbooks" in query for query in queries)
+                any("FROM runbooks" in query for query in queries)
             )
 
 

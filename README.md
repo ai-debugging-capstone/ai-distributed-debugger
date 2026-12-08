@@ -62,8 +62,9 @@ service is unreachable, TraceLens does not merely report a latency alert. It:
    remediation, verification, and rollback steps.
 
 If the evidence is weak or contradictory, the result is **inconclusive**. The
-system never presents an attention weight or simple correlation as causal proof,
-and it never performs remediation automatically.
+dashboard shows diagnostic steps for collecting more evidence. The system never
+presents an attention weight or simple correlation as causal proof, and it never
+performs remediation automatically.
 
 The local detector requires two consecutive closed 10-second abnormal buckets
 by default. That filters one-off spikes without losing short bursts from
@@ -124,6 +125,10 @@ make ps
 Wait until `rca-db`, `rca-api`, `rca-worker`, `otel-gateway`, and `grafana` are
 healthy. Then open Grafana and sign in with `admin` / `admin` unless you changed
 the values in `.env`.
+
+If the stack already has a PostgreSQL volume, apply the
+[runbook catalog upgrade](docs/FINAL_RUNBOOK_IMPROVEMENTS.md#upgrade-an-existing-deployment)
+before starting the updated API and dashboard.
 
 `RCA_ANALYSIS_ENGINE=dowhy` is the default. Set it to `heuristic` for the
 deterministic comparison or `champion` for the historical tabular model, then
@@ -355,8 +360,10 @@ engineer actually asks them:
    abstention state.
 4. **Why is it ranked there?** Evidence panels show observed values, baselines,
    deviations, traces, affected paths, and contradicting signals.
-5. **What should I inspect next?** The selected runbook provides bounded,
-   reviewed steps and explicit verification and rollback instructions.
+5. **What should I inspect next?** The runbook for the leading suspect provides
+   diagnostic steps and, when applicable, conditional remediation, verification,
+   and rollback instructions. Inconclusive diagnoses show investigation steps
+   without attaching them to a suspect.
 6. **Was the diagnosis useful?** Developer feedback records acceptance and the
    eventual cause for later evaluation; it does not silently retrain a model.
 
@@ -392,6 +399,11 @@ POST /api/v1/incidents/{incident_id}/feedback
 
 The canonical OTLP endpoints are also mounted at `/v1/traces`, `/v1/metrics`, and
 `/v1/logs` for direct collector compatibility.
+
+The recommendations endpoint identifies a candidate runbook as
+`candidate_runbook` and a diagnosis that needs more evidence as
+`inconclusive_investigation`. See the
+[runbook implementation and demonstration guide](docs/FINAL_RUNBOOK_IMPROVEMENTS.md).
 
 ## Analysis design
 
