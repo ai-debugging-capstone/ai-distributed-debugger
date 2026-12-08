@@ -21,6 +21,7 @@ from .entities import EntityRoles
 from .features import StreamingAnomalyScorer, aggregate_feature_buckets, floor_time
 from .graph import DirectedDependencyGraph, build_dependency_edges
 from .incidents import IncidentDetector, IncidentEvent
+from .log_retention import delete_eligible_logs
 from .online_ranking import (
     ChampionRerankingRootCauseRanker,
     load_champion_artifact,
@@ -101,6 +102,10 @@ class WorkerSettings:
     ingest_grace_seconds: float = 30.0
     roles: EntityRoles = EntityRoles()
 
+    log_retention_enabled: bool = False
+    log_retention_days: int = 30
+    log_retention_interval_seconds: float = 86400.0
+
     @classmethod
     def from_env(cls) -> WorkerSettings:
         database_url = os.environ.get("DATABASE_URL", "")
@@ -116,6 +121,19 @@ class WorkerSettings:
             reset_gap_seconds=float(os.environ.get("RCA_RESET_GAP_SECONDS", "60")),
             ingest_grace_seconds=float(os.environ.get("RCA_INGEST_GRACE_SECONDS", "30")),
             roles=EntityRoles.from_env(),
+            log_retention_enabled=(
+                os.environ.get(
+                    "RCA_LOG_RETENTION_ENABLED", "false"
+                ).strip().lower() == "true"
+            ),
+            log_retention_days=int(
+                os.environ.get("RCA_LOG_RETENTION_DAYS", "30")
+            ),
+            log_retention_interval_seconds=float(
+                os.environ.get(
+                    "RCA_LOG_RETENTION_INTERVAL_SECONDS", "86400"
+                )
+            ),
         )
 
 
@@ -141,6 +159,10 @@ class RCAWorker:
             raise ValueError("lookback must be at least min_history")
         if settings.analysis_engine not in {"dowhy", "champion", "heuristic"}:
             raise ValueError("analysis_engine must be dowhy, champion, or heuristic")
+        if settings.log_retention_days <= 0:
+            raise ValueError("Log retention days must be positive")
+        if not 0 < settings.log_retention_interval_seconds < float("inf"):
+            raise ValueError("Log retention interval must be positive and finite")
         self.settings = settings
         self.scorer = StreamingAnomalyScorer(
             lookback=settings.lookback_buckets,
@@ -175,6 +197,7 @@ class RCAWorker:
         self._recent_edges: dict[str | None, list[DependencyEdge]] = defaultdict(list)
         self._last_bucket: dict[str | None, datetime] = {}
         self._stopping = False
+        self._next_retention_cleanup = 0.0
 
     @staticmethod
     def _connect(database_url: str):
@@ -200,6 +223,7 @@ class RCAWorker:
             try:
                 processed = self.run_once()
                 LOGGER.info("RCA cycle complete: %d closed buckets processed", processed)
+                self._maybe_cleanup_logs()
             except Exception:
                 LOGGER.exception("RCA worker cycle failed")
                 if once:
@@ -209,6 +233,34 @@ class RCAWorker:
             end = time.monotonic() + self.settings.poll_seconds
             while not self._stopping and time.monotonic() < end:
                 time.sleep(min(0.25, end - time.monotonic()))
+    def _maybe_cleanup_logs(self) -> None:
+        """Perform scheduled log retention cleanup."""
+
+        if not self.settings.log_retention_enabled:
+            return
+
+        now = time.monotonic()
+
+        if now < self._next_retention_cleanup:
+            return
+
+        self._next_retention_cleanup = (
+            now + self.settings.log_retention_interval_seconds
+        )
+
+        try:
+            deleted = delete_eligible_logs(
+                self.settings.database_url,
+                self.settings.log_retention_days,
+            )
+
+            LOGGER.info(
+                "Log retention cleanup: %d records deleted",
+                deleted,
+            )
+
+        except Exception:
+            LOGGER.exception("Log retention cleanup failed")
 
     def run_once(self) -> int:
         with self._connect(self.settings.database_url) as connection:
@@ -907,6 +959,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             min_incident_buckets=args.min_incident_buckets,
             model_path=args.model_path,
             analysis_engine=args.analysis_engine,
+            log_retention_enabled=defaults.log_retention_enabled,
+            log_retention_days=defaults.log_retention_days,
+            log_retention_interval_seconds=defaults.log_retention_interval_seconds,
         )
     )
     if args.check:

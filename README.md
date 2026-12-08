@@ -524,16 +524,30 @@ docker compose down
 Deleting volumes permanently removes local telemetry, incidents, feedback, and
 dashboard state and is therefore intentionally not part of the normal commands.
 
-Preview log retention without deleting anything. The count covers log records
-older than the retention period that belong to completed or failed experiment
-runs; live telemetry and running experiments are never counted:
-
-```powershell
-docker compose exec rca-worker python -m rca.log_retention --retention-days 30
+### PostgreSQL log retention
+Log retention supports manual and automatic cleanup of
+historical experiment logs.
+| Environment variable | Default |
+|---|---|
+| RCA_LOG_RETENTION_DAYS | 30 |
+| RCA_LOG_RETENTION_ENABLED | false |
+| RCA_LOG_RETENTION_INTERVAL_SECONDS | 86400 |
+Preview eligible logs without deleting anything:
+```bash
+docker compose exec rca-worker python -m rca.log_retention --retention-days 30```
+Delete eligible logs manually:
+```bash
+docker compose exec rca-worker python -m rca.log_retention --retention-days 30 --apply
 ```
-
-Without `--retention-days` the preview uses `RCA_LOG_RETENTION_DAYS` (default 30).
-Automated cleanup is not implemented.
+Automatic cleanup can be enabled by setting
+RCA_LOG_RETENTION_ENABLED=true and recreating the worker
+container with the updated configuration.
+Cleanup failures are logged without terminating the worker.
+Only old logs belonging to completed or failed experiments
+are eligible for deletion. Active experiments, live telemetry,
+unassigned logs, and recent records are preserved.
+Automatic deletion is disabled by default. Live and unassigned
+telemetry are not currently covered by the retention policy.
 
 ## Safety and scope
 
