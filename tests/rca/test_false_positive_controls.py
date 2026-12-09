@@ -302,7 +302,7 @@ class WorkerLifecycleTests(unittest.TestCase):
             WorkerSettings("postgresql://unused", min_history_buckets=1, reset_gap_seconds=60)
         )
 
-    def test_telemetry_gap_resets_baseline_and_closes_open_incident(self) -> None:
+    def test_telemetry_gap_resets_baseline_and_preserves_open_incident(self) -> None:
         worker = self.worker()
         worker.scorer.score(bucket("cart", 0, {"error_rate": 0.0}, "live"))
         worker.detector.restore(Incident(START, START, "cart", ["cart"], 9, "warning", "live"))
@@ -313,10 +313,10 @@ class WorkerLifecycleTests(unittest.TestCase):
 
         resumed = START + timedelta(days=20)
         worker._handle_telemetry_gap(connection, "live", resumed, None)
-        self.assertFalse(worker.detector.has_active_incident("live"))
+        self.assertTrue(worker.detector.has_active_incident("live"))
+        self.assertEqual(worker.detector._recovery["live"], 0)
         persisted = [params for query, params in connection.queries if "INSERT INTO incidents" in query]
-        self.assertEqual(persisted[-1][2], "resolved")
-        self.assertEqual(persisted[-1][5], START + timedelta(seconds=20))
+        self.assertEqual(persisted, [])
         self.assertFalse(
             worker.scorer.score(bucket("cart", 2000, {"error_rate": 0.0}, "live")).sufficient_history
         )

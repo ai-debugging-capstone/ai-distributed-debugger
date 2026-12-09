@@ -47,9 +47,12 @@ class IncidentDetector:
     A bucket with no telemetry at all for an entity is an idle bucket too: a
     request-driven streak is held across it within the same budget, and any
     other streak ends. A longer silence is a telemetry gap, not evidence, so
-    anomalies on either side of it are never consecutive. Likewise a run-wide
-    silence of more than ``max_idle_hold`` buckets restarts the recovery count,
-    while a shorter one only pauses it.
+    anomalies on either side of it are never consecutive.
+
+    Recovery requires consecutive healthy observations from all
+    affected entities with sufficient baseline history. Missing
+    telemetry resets recovery progress. Request-driven incidents
+    additionally require observed request traffic before recovery.
     """
 
     def __init__(
@@ -130,6 +133,23 @@ class IncidentDetector:
             self._last_observed.pop(key, None)
         return IncidentEvent("resolved", active)
 
+    def reset_streaks(self, run_id: str | None) -> None:
+        """Reset continuity counters without resolving active incidents."""
+
+        self._recovery[run_id] = 0
+        self._last_run_observed.pop(run_id, None)
+
+        for state in (
+            self._streak,
+            self._idle,
+            self._request_streak,
+            self._first_abnormal,
+            self._last_observed,
+        ):
+            for key in list(state):
+                if key[0] == run_id:
+                    state.pop(key, None)
+
     def _missed_buckets(self, previous: datetime | None, timestamp: datetime) -> int | None:
         """Return how many buckets passed unobserved between two observations.
 
@@ -167,9 +187,8 @@ class IncidentDetector:
         run_id = next(iter(run_ids))
 
         missed = self._missed_buckets(self._last_run_observed.get(run_id), timestamp)
-        if missed is None or missed > self.max_idle_hold:
-            # Recovery evidence from before a long run-wide silence does not
-            # carry over; a short silence only pauses the count.
+        if missed != 0:
+            # Missing telemetry breaks consecutive recovery evidence.
             self._recovery[run_id] = 0
         self._last_run_observed[run_id] = timestamp
 
@@ -239,7 +258,13 @@ class IncidentDetector:
                     "anomaly_times": {
                         entity: self._first_abnormal[(run_id, entity)].isoformat() for entity in confirmed
                     },
-                    "detector": "robust-baseline-v1",
+                    "request_driven_entities": sorted(
+                        entity
+                        for entity in confirmed
+                        if self._request_streak.get(
+                            (run_id, entity), False
+                        )
+                    ),
                 },
             )
             self._active[run_id] = active
@@ -257,6 +282,15 @@ class IncidentDetector:
                 if entity not in active.affected_entities:
                     active.affected_entities.append(entity)
                     active.affected_entities.sort()
+                    if self._request_streak.get(
+                        (run_id, entity), False
+                    ):
+                        request_driven = active.metadata.setdefault(
+                            "request_driven_entities", []
+                        )
+                        if entity not in request_driven:
+                            request_driven.append(entity)
+                            request_driven.sort()
                     onset = self._first_abnormal.get((run_id, entity), timestamp)
                     active.metadata.setdefault("anomaly_times", {})[entity] = onset.isoformat()
                     changed = True
@@ -275,11 +309,31 @@ class IncidentDetector:
                 # must not leave the opening candidate snapshot stale.
                 if changed or allow_growth:
                     events.append(IncidentEvent("updated", active))
-            elif held & set(active.affected_entities):
-                # An affected low-QPS service merely saw no traffic: no
-                # evidence of recovery yet.
-                pass
             else:
+                affected = set(active.affected_entities)
+
+                request_driven = set(
+                    active.metadata.get(
+                        "request_driven_entities", []
+                    )
+                )
+
+                healthy = {
+                    result.bucket.entity_id
+                    for result in results
+                    if result.sufficient_history
+                    and result.score < self.anomaly_threshold
+                    and result.bucket.entity_id not in held
+                    and (
+                        result.bucket.entity_id not in request_driven
+                        or result.bucket.value("request_count") > 0
+                    )
+                }
+
+                if not affected.issubset(healthy):
+                    self._recovery[run_id] = 0
+                    return events
+
                 self._recovery[run_id] += 1
                 if self._recovery[run_id] >= self.recovery_consecutive:
                     active.status = "resolved"

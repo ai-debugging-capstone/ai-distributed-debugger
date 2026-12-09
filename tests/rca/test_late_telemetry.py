@@ -120,15 +120,44 @@ class LowTrafficStreakTests(unittest.TestCase):
         self.assertEqual(opened[0].incident.started_at, START)
 
     def test_idle_buckets_are_not_evidence_of_recovery(self) -> None:
-        detector = IncidentDetector(min_consecutive=2, recovery_consecutive=2, max_idle_hold=3)
-        detector.update([result("payment", 0, 20, requests=2)])
-        detector.update([result("payment", 1, 20, requests=2)])
-        for offset in (2, 3, 4):
-            self.assertEqual(detector.update([result("payment", offset, 0, requests=0)]), [])
-        # The hold is bounded: continued silence eventually counts as recovery.
-        events = detector.update([result("payment", 5, 0, requests=0)])
-        events += detector.update([result("payment", 6, 0, requests=0)])
-        self.assertEqual([event.action for event in events], ["resolved"])
+        detector = IncidentDetector(
+            min_consecutive=2,
+            recovery_consecutive=2,
+            max_idle_hold=3,
+        )
+
+        detector.update([
+            result("payment", 0, 20, requests=2)
+        ])
+        detector.update([
+            result("payment", 1, 20, requests=2)
+        ])
+
+        for offset in range(2, 10):
+            self.assertEqual(
+                detector.update([
+                    result("payment", offset, 0, requests=0)
+                ]),
+                [],
+            )
+
+        self.assertEqual(len(detector.active_incidents), 1)
+
+        self.assertEqual(
+            detector.update([
+                result("payment", 10, 0, requests=2)
+            ]),
+            [],
+        )
+
+        resolved = detector.update([
+            result("payment", 11, 0, requests=2)
+        ])
+
+        self.assertEqual(
+            [event.action for event in resolved],
+            ["resolved"],
+        )
 
     def test_metric_only_anomalies_are_not_held(self) -> None:
         # Kafka's periodic ERROR-log bursts carry no request traffic.
@@ -159,15 +188,118 @@ class LowTrafficStreakTests(unittest.TestCase):
         detector.update([result("kafka", 0, 15, requests=0)])
         self.assertEqual(detector.update([result("kafka", 2, 15, requests=0)]), [])
 
-    def test_short_run_silence_pauses_recovery(self) -> None:
-        detector = IncidentDetector(min_consecutive=2, recovery_consecutive=3)
+    def test_short_run_silence_resets_recovery(self) -> None:
+        detector = IncidentDetector(
+            min_consecutive=2,
+            recovery_consecutive=3,
+        )
+
+        detector.update([
+            result("payment", 0, 20, requests=2)
+        ])
+        detector.update([
+            result("payment", 1, 20, requests=2)
+        ])
+
+        self.assertEqual(
+            detector.update([
+                result("payment", 2, 0, requests=2)
+            ]),
+            [],
+        )
+
+        # Missing buckets 3 and 4 reset recovery.
+        for offset in (5, 6):
+            self.assertEqual(
+                detector.update([
+                    result("payment", offset, 0, requests=2)
+                ]),
+                [],
+            )
+
+        resolved = detector.update([
+            result("payment", 7, 0, requests=2)
+        ])
+
+        self.assertEqual(
+            [event.action for event in resolved],
+            ["resolved"],
+        )
+
+    def test_missing_affected_service_prevents_recovery(self) -> None:
+        detector = IncidentDetector(
+            min_consecutive=2,
+            recovery_consecutive=2,
+        )
+
         detector.update([result("payment", 0, 20, requests=2)])
         detector.update([result("payment", 1, 20, requests=2)])
-        self.assertEqual(detector.update([result("payment", 2, 0, requests=2)]), [])
-        # Two silent buckets neither count toward recovery nor restart it.
-        self.assertEqual(detector.update([result("payment", 5, 0, requests=2)]), [])
-        resolved = detector.update([result("payment", 6, 0, requests=2)])
-        self.assertEqual([event.action for event in resolved], ["resolved"])
+
+        for offset in range(2, 6):
+            self.assertEqual(
+                detector.update([
+                    result("cart", offset, 0, requests=5)
+                ]),
+                [],
+            )
+
+        self.assertEqual(len(detector.active_incidents), 1)
+
+        self.assertEqual(
+            detector.update([
+                result("payment", 6, 0, requests=2)
+            ]),
+            [],
+        )
+
+        resolved = detector.update([
+            result("payment", 7, 0, requests=2)
+        ])
+
+        self.assertEqual(
+            [event.action for event in resolved],
+            ["resolved"],
+        )
+
+    def test_insufficient_history_prevents_recovery(self) -> None:
+        from dataclasses import replace
+
+        detector = IncidentDetector(
+            min_consecutive=2,
+            recovery_consecutive=2,
+        )
+
+        detector.update([result("payment", 0, 20, requests=2)])
+        detector.update([result("payment", 1, 20, requests=2)])
+
+        for offset in range(2, 6):
+            observation = replace(
+                result("payment", offset, 0, requests=2),
+                sufficient_history=False,
+            )
+
+            self.assertEqual(
+                detector.update([observation]),
+                [],
+            )
+
+        self.assertEqual(len(detector.active_incidents), 1)
+
+        self.assertEqual(
+            detector.update([
+                result("payment", 6, 0, requests=2)
+            ]),
+            [],
+        )
+
+        resolved = detector.update([
+            result("payment", 7, 0, requests=2)
+        ])
+
+        self.assertEqual(
+            [event.action for event in resolved],
+            ["resolved"],
+        )
 
 
 class PilotRankingTests(unittest.TestCase):

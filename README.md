@@ -593,6 +593,31 @@ database records during the next processing cycle.
 - Count-based detection assumes append-only log ingestion
   within the correction window.
 
+### Incident recovery across telemetry gaps
+
+The RCA worker distinguishes missing telemetry from
+observed healthy behavior.
+
+- Prolonged telemetry gaps reset anomaly baselines and
+  incident streaks without automatically resolving incidents.
+- Missing telemetry resets consecutive recovery progress.
+- All affected entities must provide non-anomalous
+  observations with sufficient baseline history.
+- Request-driven incidents require observed request
+  traffic before recovery.
+- Extended idle periods do not count as recovery evidence
+  for request-driven incidents.
+- Low-traffic anomaly detection retains its bounded
+  idle-hold behavior.
+
+Active incidents remain open until sufficient recovery
+evidence is observed or an explicit experiment lifecycle
+event resolves them.
+
+Older persisted incidents may not contain request-driven
+entity metadata, limiting traffic-aware recovery
+classification for those incidents.
+
 ## Safety and scope
 
 - TraceLens is advisory: developers choose and execute remediation.

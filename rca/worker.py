@@ -562,8 +562,8 @@ class RCAWorker:
         A stack restart leaves a gap and then a burst of process warm-up
         (cold caches, JIT, connection pools). Scoring it against pre-gap history
         — possibly days old after a worker restart — opens an incident on every
-        component at once. Any open incident cannot have continued unobserved
-        across the gap either, so it is closed at the last bucket seen.
+        component at once. Anomaly and recovery streaks are reset,
+        but active incidents remain open until recovery is observed.
         """
 
         last = self._last_bucket.get(run_id, watermark)
@@ -579,12 +579,7 @@ class RCAWorker:
         self.scorer.reset_run(run_id)
         self._recent_anomalies.pop(run_id, None)
         self._recent_edges.pop(run_id, None)
-        event = self.detector.resolve_active(
-            run_id, last + timedelta(seconds=self.settings.bucket_seconds)
-        )
-        if event is not None:
-            event.incident.metadata["resolution"] = "telemetry_gap"
-            self._persist_incident(connection, event)
+        self.detector.reset_streaks(run_id)
 
     def _restore_open_incidents(self, connection: Any) -> None:
         """Adopt incidents a previous worker process left open.
