@@ -18,7 +18,12 @@ from uuid import NAMESPACE_URL, uuid5
 
 from .domain import AnomalyResult, CandidateRanking, DependencyEdge, FeatureBucket, Incident
 from .entities import EntityRoles
-from .features import StreamingAnomalyScorer, aggregate_feature_buckets, floor_time
+from .features import (
+    StreamingAnomalyScorer,
+    aggregate_feature_buckets,
+    floor_time,
+    score_feature_bucket,
+)
 from .graph import DirectedDependencyGraph, build_dependency_edges
 from .incidents import IncidentDetector, IncidentEvent
 from .log_retention import delete_eligible_logs
@@ -100,6 +105,7 @@ class WorkerSettings:
     # scored only once this much time has passed after it closed; scoring it
     # earlier permanently drops every record that arrives later.
     ingest_grace_seconds: float = 30.0
+    late_data_window_seconds: float = 300.0
     roles: EntityRoles = EntityRoles()
 
     log_retention_enabled: bool = False
@@ -120,6 +126,9 @@ class WorkerSettings:
             analysis_engine=os.environ.get("RCA_ANALYSIS_ENGINE", "dowhy").strip().lower(),
             reset_gap_seconds=float(os.environ.get("RCA_RESET_GAP_SECONDS", "60")),
             ingest_grace_seconds=float(os.environ.get("RCA_INGEST_GRACE_SECONDS", "30")),
+            late_data_window_seconds=float(
+                os.environ.get("RCA_LATE_DATA_WINDOW_SECONDS", "300")
+            ),
             roles=EntityRoles.from_env(),
             log_retention_enabled=(
                 os.environ.get(
@@ -163,7 +172,20 @@ class RCAWorker:
             raise ValueError("Log retention days must be positive")
         if not 0 < settings.log_retention_interval_seconds < float("inf"):
             raise ValueError("Log retention interval must be positive and finite")
+        if not 0 <= settings.late_data_window_seconds < float("inf"):
+            raise ValueError(
+                "Late data window must be non-negative and finite"
+            )
         self.settings = settings
+        self._stopping = False
+        self._next_retention_cleanup = 0.0
+        self._initialize_processing_state()
+
+    def _initialize_processing_state(self) -> None:
+        """Initialize processing state from a clean baseline."""
+
+        settings = self.settings
+
         self.scorer = StreamingAnomalyScorer(
             lookback=settings.lookback_buckets,
             min_history=settings.min_history_buckets,
@@ -196,9 +218,6 @@ class RCAWorker:
         self._recent_anomalies: dict[str | None, list[AnomalyResult]] = defaultdict(list)
         self._recent_edges: dict[str | None, list[DependencyEdge]] = defaultdict(list)
         self._last_bucket: dict[str | None, datetime] = {}
-        self._stopping = False
-        self._next_retention_cleanup = 0.0
-
     @staticmethod
     def _connect(database_url: str):
         try:
@@ -263,6 +282,15 @@ class RCAWorker:
             LOGGER.exception("Log retention cleanup failed")
 
     def run_once(self) -> int:
+        """Process a cycle and discard uncommitted state on failure."""
+
+        try:
+            return self._run_once_transaction()
+        except Exception:
+            self._initialize_processing_state()
+            raise
+
+    def _run_once_transaction(self) -> int:
         with self._connect(self.settings.database_url) as connection:
             # Keep watermark discovery and raw-data fetches on one snapshot.  Under
             # READ COMMITTED, a historical run committed between _raw_start() and
@@ -287,10 +315,24 @@ class RCAWorker:
                 - timedelta(seconds=self.settings.ingest_grace_seconds),
                 self.settings.bucket_seconds,
             )
+
+            corrected = self._correct_late_buckets(
+                connection, cutoff
+            )
+
+            self._reconcile_corrected_observations(
+                corrected
+            )
+
+            corrected_times = {
+                result.bucket.bucket_start
+                for result in corrected
+            }
+
             start = self._raw_start(connection, watermarks)
             if start is None or start >= cutoff:
                 connection.commit()
-                return 0
+                return len(corrected_times)
             spans, metrics, logs = self._fetch_raw(connection, start, cutoff)
             buckets = aggregate_feature_buckets(
                 spans, metrics, logs, bucket_seconds=self.settings.bucket_seconds
@@ -316,7 +358,7 @@ class RCAWorker:
             lifecycles = self._run_lifecycles(
                 connection, {bucket.run_id for bucket in buckets if bucket.run_id is not None}
             )
-            processed_times: set[datetime] = set()
+            processed_times: set[datetime] = set(corrected_times)
             ordered = sorted(buckets, key=lambda item: (item.run_id or "", item.bucket_start, item.entity_id))
             for (run_id, bucket_start), grouped in groupby(ordered, key=lambda item: (item.run_id, item.bucket_start)):
                 current = list(grouped)
@@ -370,6 +412,39 @@ class RCAWorker:
         observe = getattr(self.ranker, "observe", None)
         if callable(observe):
             observe(results)
+
+    def _reconcile_corrected_observations(
+        self, results: Sequence[AnomalyResult]
+    ) -> None:
+        """Replace corrected observations in retained worker history."""
+
+        replace_observation = getattr(
+            self.ranker,
+            "replace_historical_observation",
+            None,
+        )
+
+        for result in results:
+            bucket = result.bucket
+
+            self.scorer.replace_historical_bucket(result)
+
+            if callable(replace_observation):
+                replace_observation(result)
+
+            recent = self._recent_anomalies.get(
+                bucket.run_id, []
+            )
+
+            for index, previous in enumerate(recent):
+                old_bucket = previous.bucket
+
+                if (
+                    old_bucket.bucket_start == bucket.bucket_start
+                    and old_bucket.entity_type == bucket.entity_type
+                    and old_bucket.entity_id == bucket.entity_id
+                ):
+                    recent[index] = result
 
     def _dependency_graph_at(
         self,
@@ -575,6 +650,428 @@ class RCAWorker:
                 str(row["run_id"]) if row.get("run_id") else None: row["watermark"]
                 for row in cursor.fetchall()
             }
+
+    def _late_log_buckets(
+        self, connection: Any, cutoff: datetime
+    ) -> set[tuple[str | None, datetime]]:
+        """Find historical buckets with newly available raw logs."""
+
+        if self.settings.late_data_window_seconds == 0:
+            return set()
+
+        earliest = floor_time(
+            cutoff - timedelta(
+                seconds=self.settings.late_data_window_seconds
+            ),
+            self.settings.bucket_seconds,
+        )
+
+        query = """
+            WITH watermarks AS (
+                SELECT run_id, MAX(bucket_start) AS watermark
+                FROM feature_buckets
+                GROUP BY run_id
+            ),
+            raw_counts AS (
+                SELECT
+                    l.run_id,
+                    COALESCE(
+                        NULLIF(l.service_name, ''),
+                        'unknown'
+                    ) AS entity_id,
+                    date_bin(
+                        %s,
+                        COALESCE(l.time_unix, l.observed_time),
+                        TIMESTAMPTZ '1970-01-01 00:00:00+00'
+                    ) AS bucket_start,
+                    COUNT(*) AS log_count
+                FROM log_records l
+                WHERE COALESCE(
+                    l.time_unix, l.observed_time
+                ) >= %s
+                AND COALESCE(
+                    l.time_unix, l.observed_time
+                ) < %s
+                GROUP BY 1, 2, 3
+            )
+            SELECT DISTINCT r.run_id, r.bucket_start
+            FROM raw_counts r
+            JOIN watermarks w
+              ON w.run_id IS NOT DISTINCT FROM r.run_id
+            LEFT JOIN feature_buckets f
+              ON f.run_id IS NOT DISTINCT FROM r.run_id
+             AND f.bucket_start = r.bucket_start
+             AND f.entity_type = 'service'
+             AND f.entity_id = r.entity_id
+            WHERE r.bucket_start <= w.watermark
+              AND r.log_count > COALESCE(
+                  (f.features->>'log_count')::double precision,
+                  f.log_error_count,
+                  0
+              )
+        """
+
+        step = timedelta(
+            seconds=self.settings.bucket_seconds
+        )
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                query,
+                (step, earliest, cutoff),
+            )
+
+            return {
+                (
+                    str(row["run_id"])
+                    if row.get("run_id") else None,
+                    row["bucket_start"],
+                )
+                for row in cursor.fetchall()
+            }
+
+    def _rebuild_late_bucket(
+        self,
+        connection: Any,
+        run_id: str | None,
+        bucket_start: datetime,
+    ) -> list[FeatureBucket]:
+        """Recalculate features using all telemetry in a historical bucket."""
+
+        bucket_end = bucket_start + timedelta(
+            seconds=self.settings.bucket_seconds
+        )
+
+        spans, metrics, logs = self._fetch_raw(
+            connection,
+            bucket_start,
+            bucket_end,
+        )
+
+        buckets = aggregate_feature_buckets(
+            spans,
+            metrics,
+            logs,
+            bucket_seconds=self.settings.bucket_seconds,
+        )
+
+        rebuilt = [
+            bucket
+            for bucket in buckets
+            if bucket.run_id == run_id
+            and bucket.bucket_start == bucket_start
+        ]
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT entity_type, entity_id,
+                    features, log_error_count, missingness
+                FROM feature_buckets
+                WHERE run_id IS NOT DISTINCT FROM %s
+                  AND bucket_start = %s
+                """,
+                (run_id, bucket_start),
+            )
+
+            existing = {
+                (row["entity_type"], row["entity_id"]): row
+                for row in cursor.fetchall()
+            }
+
+        safe_buckets = []
+
+        for bucket in rebuilt:
+            previous = existing.get(
+                (bucket.entity_type, bucket.entity_id)
+            )
+
+            if previous is not None:
+                features = previous["features"] or {}
+
+                previous_count = float(
+                    features.get(
+                        "log_count",
+                        previous["log_error_count"] or 0,
+                    )
+                )
+
+                previous_errors = float(
+                    previous["log_error_count"] or 0
+                )
+
+                if (
+                    bucket.value("log_count") < previous_count
+                    or bucket.value("log_error_count") < previous_errors
+                ):
+                    LOGGER.warning(
+                        "Skipping incomplete historical reconstruction "
+                        "for run %s, entity %s, bucket %s",
+                        run_id,
+                        bucket.entity_id,
+                        bucket_start,
+                    )
+                    continue
+
+            if previous is not None:
+                previous_features = dict(
+                    previous["features"] or {}
+                )
+
+                previous_features["log_count"] = (
+                    bucket.value("log_count")
+                )
+
+                previous_features["log_error_count"] = (
+                    bucket.value("log_error_count")
+                )
+
+                bucket = replace(
+                    bucket,
+                    features=previous_features,
+                    missingness={
+                        **dict(previous["missingness"] or {}),
+                        "log": 0.0,
+                    },
+                )
+
+            safe_buckets.append(bucket)
+
+        return safe_buckets
+
+
+    def _score_historical_bucket(
+        self,
+        connection: Any,
+        bucket: FeatureBucket,
+    ) -> AnomalyResult:
+        """Score a corrected bucket against earlier observations."""
+
+        query = """
+            SELECT bucket_start, features, missingness, anomaly_score
+            FROM feature_buckets
+            WHERE run_id IS NOT DISTINCT FROM %s
+              AND entity_type = %s
+              AND entity_id = %s
+              AND bucket_start < %s
+            ORDER BY bucket_start DESC
+            LIMIT %s
+        """
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                query,
+                (
+                    bucket.run_id,
+                    bucket.entity_type,
+                    bucket.entity_id,
+                    bucket.bucket_start,
+                    self.settings.lookback_buckets,
+                ),
+            )
+            rows = cursor.fetchall()
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                WITH timeline AS (
+                    SELECT DISTINCT bucket_start
+                    FROM feature_buckets
+                    WHERE run_id IS NOT DISTINCT FROM %s
+                      AND bucket_start < %s
+
+                    UNION
+
+                    SELECT %s::timestamptz
+                ),
+                gaps AS (
+                    SELECT bucket_start,
+                           LAG(bucket_start) OVER (
+                               ORDER BY bucket_start
+                           ) AS previous_start
+                    FROM timeline
+                )
+                SELECT MAX(bucket_start) AS reset_boundary
+                FROM gaps
+                WHERE bucket_start - previous_start > %s
+                """,
+                (
+                    bucket.run_id,
+                    bucket.bucket_start,
+                    bucket.bucket_start,
+                    timedelta(
+                        seconds=self.settings.reset_gap_seconds
+                    ),
+                ),
+            )
+
+            boundary = cursor.fetchone()["reset_boundary"]
+
+        if boundary is not None:
+            rows = [
+                row for row in rows
+                if row["bucket_start"] >= boundary
+            ]
+
+        history = []
+
+        for row in reversed(rows):
+            history.append(
+                FeatureBucket(
+                    bucket_start=row["bucket_start"],
+                    bucket_end=row["bucket_start"] + timedelta(
+                        seconds=self.settings.bucket_seconds
+                    ),
+                    entity_type=bucket.entity_type,
+                    entity_id=bucket.entity_id,
+                    run_id=bucket.run_id,
+                    features=dict(row["features"] or {}),
+                    missingness=dict(row["missingness"] or {}),
+                )
+            )
+
+        previous_score = (
+            float(rows[0]["anomaly_score"])
+            if rows and rows[0]["anomaly_score"] is not None
+            else 0.0
+        )
+
+        return score_feature_bucket(
+            bucket,
+            history,
+            min_history=self.settings.min_history_buckets,
+            previous_score=previous_score,
+        )
+
+    def _subsequent_feature_buckets(
+        self,
+        connection: Any,
+        bucket: FeatureBucket,
+    ) -> list[FeatureBucket]:
+        """Retrieve later observations for the affected entity."""
+
+        query = """
+            SELECT bucket_start, features, missingness
+            FROM feature_buckets
+            WHERE run_id IS NOT DISTINCT FROM %s
+              AND entity_type = %s
+              AND entity_id = %s
+              AND bucket_start > %s
+            ORDER BY bucket_start ASC
+        """
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                query,
+                (
+                    bucket.run_id,
+                    bucket.entity_type,
+                    bucket.entity_id,
+                    bucket.bucket_start,
+                ),
+            )
+            rows = cursor.fetchall()
+
+        subsequent = []
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT DISTINCT bucket_start
+                FROM feature_buckets
+                WHERE run_id IS NOT DISTINCT FROM %s
+                  AND bucket_start > %s
+                ORDER BY bucket_start
+                """,
+                (bucket.run_id, bucket.bucket_start),
+            )
+            run_times = cursor.fetchall()
+
+        previous_start = bucket.bucket_start
+        reset_boundary = None
+
+        for row in run_times:
+            start = row["bucket_start"]
+
+            if (
+                start - previous_start
+            ).total_seconds() > self.settings.reset_gap_seconds:
+                reset_boundary = start
+                break
+
+            previous_start = start
+
+        for row in rows:
+            start = row["bucket_start"]
+
+            if reset_boundary is not None and start >= reset_boundary:
+                break
+
+            subsequent.append(
+                FeatureBucket(
+                    bucket_start=start,
+                    bucket_end=start + timedelta(
+                        seconds=self.settings.bucket_seconds
+                    ),
+                    entity_type=bucket.entity_type,
+                    entity_id=bucket.entity_id,
+                    run_id=bucket.run_id,
+                    features=dict(row["features"] or {}),
+                    missingness=dict(row["missingness"] or {}),
+                )
+            )
+
+        return subsequent
+
+
+    def _correct_late_buckets(
+        self,
+        connection: Any,
+        cutoff: datetime,
+    ) -> list[AnomalyResult]:
+        """Recalculate and persist affected historical buckets."""
+
+        affected = self._late_log_buckets(connection, cutoff)
+        corrected = []
+
+        for run_id, bucket_start in sorted(
+            affected,
+            key=lambda item: (item[0] or "", item[1]),
+        ):
+            buckets = self._rebuild_late_bucket(
+                connection,
+                run_id,
+                bucket_start,
+            )
+
+            for bucket in buckets:
+                result = self._score_historical_bucket(
+                    connection,
+                    bucket,
+                )
+
+                self._write_feature(connection, result)
+                corrected.append(result)
+                for later_bucket in self._subsequent_feature_buckets(
+                    connection, bucket
+                ):
+                    later_result = self._score_historical_bucket(
+                        connection, later_bucket
+                    )
+
+                    self._write_feature(
+                        connection, later_result
+                    )
+
+                    corrected.append(later_result)
+
+        if corrected:
+            LOGGER.info(
+                "Late telemetry correction: %d feature buckets updated",
+                len(corrected),
+            )
+
+        return corrected
 
     def _raw_start(
         self, connection: Any, watermarks: Mapping[str | None, datetime]
@@ -960,6 +1457,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             model_path=args.model_path,
             analysis_engine=args.analysis_engine,
             log_retention_enabled=defaults.log_retention_enabled,
+            late_data_window_seconds=defaults.late_data_window_seconds,
             log_retention_days=defaults.log_retention_days,
             log_retention_interval_seconds=defaults.log_retention_interval_seconds,
         )

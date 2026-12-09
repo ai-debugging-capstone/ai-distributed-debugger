@@ -549,6 +549,50 @@ unassigned logs, and recent records are preserved.
 Automatic deletion is disabled by default. Live and unassigned
 telemetry are not currently covered by the retention policy.
 
+### Late-Arriving Log Corrections
+
+The RCA worker supports automatic correction of previously
+processed feature buckets when delayed logs arrive.
+
+The worker compares raw log counts against stored feature
+counts within a configurable historical correction window.
+
+When a discrepancy is detected, the worker:
+
+- Recalculates historical log-derived features.
+- Preserves existing span and metric features.
+- Corrects historical anomaly scores.
+- Recalculates subsequent affected anomaly scores.
+- Updates retained scorer and root cause ranker history.
+- Avoids duplicate feature records and repeated corrections.
+- Protects previously recorded log counts against incomplete
+  raw telemetry reconstruction.
+
+If a processing transaction fails, the worker discards its
+in-memory processing state and reinitializes from committed
+database records during the next processing cycle.
+
+#### Configuration
+
+| Environment variable | Default | Description |
+|---|---|---|
+| RCA_LATE_DATA_WINDOW_SECONDS | 300 | Historical correction window in seconds. Set to 0 to disable. |
+
+#### Limitations
+
+- Automatic historical correction currently targets logs,
+  rather than delayed spans or metrics.
+- Previously issued incident decisions and root cause
+  rankings are not retroactively replayed.
+- Previously empty historical buckets are corrected in the
+  database but are not inserted into established live
+  scorer histories.
+- Corrections depend on available raw telemetry.
+- Failed-cycle recovery uses existing startup restoration
+  logic and does not reconstruct all transient incident state.
+- Count-based detection assumes append-only log ingestion
+  within the correction window.
+
 ## Safety and scope
 
 - TraceLens is advisory: developers choose and execute remediation.
