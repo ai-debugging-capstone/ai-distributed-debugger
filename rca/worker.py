@@ -111,6 +111,7 @@ class WorkerSettings:
     log_retention_enabled: bool = False
     log_retention_days: int = 30
     log_retention_interval_seconds: float = 86400.0
+    multivariate_model_path: str | None = None
 
     @classmethod
     def from_env(cls) -> WorkerSettings:
@@ -143,6 +144,7 @@ class WorkerSettings:
                     "RCA_LOG_RETENTION_INTERVAL_SECONDS", "86400"
                 )
             ),
+            multivariate_model_path=os.environ.get("RCA_MULTIVARIATE_MODEL_PATH") or None,
         )
 
 
@@ -166,8 +168,8 @@ class RCAWorker:
             raise ValueError("DATABASE_URL or --database-url is required")
         if settings.lookback_buckets < settings.min_history_buckets:
             raise ValueError("lookback must be at least min_history")
-        if settings.analysis_engine not in {"dowhy", "champion", "heuristic"}:
-            raise ValueError("analysis_engine must be dowhy, champion, or heuristic")
+        if settings.analysis_engine not in {"dowhy", "champion", "heuristic", "multivariate"}:
+            raise ValueError("analysis_engine must be dowhy, champion, heuristic, or multivariate")
         if settings.log_retention_days <= 0:
             raise ValueError("Log retention days must be positive")
         if not 0 < settings.log_retention_interval_seconds < float("inf"):
@@ -200,6 +202,15 @@ class RCAWorker:
             from .dowhy_engine import DoWhyRootCauseRanker
 
             self.ranker = DoWhyRootCauseRanker(logger=LOGGER)
+        elif settings.analysis_engine == "multivariate":
+            from .multivariate_online import MultivariateRootCauseRanker
+
+            self.ranker = MultivariateRootCauseRanker(
+                settings.multivariate_model_path,
+                logger=LOGGER,
+                roles=settings.roles,
+                reset_gap_seconds=settings.reset_gap_seconds,
+            )
         elif settings.analysis_engine == "champion":
             champion = load_champion_artifact(settings.model_path, logger=LOGGER)
             self.ranker = (
@@ -577,6 +588,8 @@ class RCAWorker:
             "telemetry gap of %.0fs for run %s; resetting its baseline", gap, run_id
         )
         self.scorer.reset_run(run_id)
+        if self.settings.analysis_engine == "multivariate":
+            self.ranker.reset_run(run_id)
         self._recent_anomalies.pop(run_id, None)
         self._recent_edges.pop(run_id, None)
         self.detector.reset_streaks(run_id)
@@ -1114,7 +1127,7 @@ class RCAWorker:
         """
         with connection.cursor() as cursor:
             history_limit = max(self.settings.lookback_buckets, 300) if (
-                self.settings.analysis_engine == "dowhy"
+                self.settings.analysis_engine in {"dowhy", "multivariate"}
             ) else self.settings.lookback_buckets
             cursor.execute(query, (history_limit,))
             for row in cursor.fetchall():
@@ -1273,7 +1286,7 @@ class RCAWorker:
             cursor.execute("DELETE FROM candidate_rankings WHERE incident_id=%s", (incident.id,))
             inserted: list[tuple[CandidateRanking, int]] = []
             for ranking in rankings:
-                if ranking.model_version.startswith("dowhy-gcm-"):
+                if ranking.model_version.startswith(("dowhy-gcm-", "multivariate-")):
                     # External attributions are not heuristic candidate scores
                     # and must not masquerade as supervised-ranker features.
                     online_features = {}
@@ -1389,6 +1402,8 @@ class RCAWorker:
             return
         if ranking.model_version.startswith("dowhy-gcm-"):
             measure = f"attribution score={ranking.score:.3f} (not a probability)"
+        elif ranking.model_version.startswith("multivariate-"):
+            measure = f"diagnosis relevance={ranking.score:.3f} (not a probability)"
         elif ranking.probability is None:
             measure = f"ranking score={ranking.score:.3f}"
         else:
@@ -1429,8 +1444,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--min-history-buckets", type=int, default=defaults.min_history_buckets)
     parser.add_argument("--min-incident-buckets", type=int, default=defaults.min_incident_buckets)
     parser.add_argument("--model-path", default=defaults.model_path)
+    parser.add_argument("--multivariate-model-path", default=defaults.multivariate_model_path)
     parser.add_argument(
-        "--analysis-engine", choices=("dowhy", "champion", "heuristic"),
+        "--analysis-engine", choices=("dowhy", "champion", "heuristic", "multivariate"),
         default=defaults.analysis_engine,
     )
     parser.add_argument("--once", action="store_true", default=os.environ.get("RCA_ONCE") == "1")
@@ -1442,7 +1458,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
     worker = RCAWorker(
-        WorkerSettings(
+        replace(
+            defaults,
             database_url=args.database_url,
             poll_seconds=args.poll_seconds,
             bucket_seconds=args.bucket_seconds,
@@ -1451,10 +1468,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             min_incident_buckets=args.min_incident_buckets,
             model_path=args.model_path,
             analysis_engine=args.analysis_engine,
-            log_retention_enabled=defaults.log_retention_enabled,
-            late_data_window_seconds=defaults.late_data_window_seconds,
-            log_retention_days=defaults.log_retention_days,
-            log_retention_interval_seconds=defaults.log_retention_interval_seconds,
+            multivariate_model_path=args.multivariate_model_path,
         )
     )
     if args.check:

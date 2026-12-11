@@ -1,0 +1,5 @@
+-r requirements.txt
+pyarrow>=17,<25
+scikit-learn>=1.5,<2
+pandas>=2.2,<4
+matplotlib>=3.9,<4

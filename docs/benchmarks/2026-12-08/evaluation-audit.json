@@ -1,0 +1,159 @@
+{
+  "schema_version": 1,
+  "created_at": "2026-12-08T18:01:47.841151+00:00",
+  "status": "passed",
+  "scope": "Independent local artifact, source-file, data-integrity, and reproducibility audit; no retraining and no source edits.",
+  "issues": [],
+  "checks": {
+    "case_split": {
+      "counts": {
+        "test": 50,
+        "train": 150,
+        "validation": 50
+      },
+      "external_transfer": 180,
+      "pairwise_disjoint": true,
+      "development_suites": [
+        "RE1-OB",
+        "RE1-SS"
+      ],
+      "external_suites": [
+        "RE2-OB",
+        "RE2-SS"
+      ]
+    },
+    "source_integrity": {
+      "verified_files": 871,
+      "verified_metric_files": 432,
+      "total_duplicate_metric_sha256_groups": 0,
+      "cross_partition_duplicate_metric_sha256_groups": [],
+      "all_ledger_metric_paths_manifest_verified": true,
+      "manifest_sha256": "caa292b09054de32ccab59d06bc50fb3ed6b2453217bdb7d738bbb805c487613"
+    },
+    "feature_extraction": {
+      "candidate_rows": 5977,
+      "predictor_count": 59,
+      "fixed_schema_numeric_finite": true,
+      "metadata_and_future_invariance_sampled_suites": [
+        "RE1-OB",
+        "RE1-SS",
+        "RE2-OB",
+        "RE2-SS"
+      ],
+      "supervised_window_policy": {
+        "fault_seconds": 300,
+        "healthy_seconds": 600
+      },
+      "score_metadata_invariance_sample_candidates_per_model": 30
+    },
+    "saved_models": {
+      "logistic_regression": {
+        "training_cases": 150,
+        "training_ids_match_train_only": true,
+        "predictor_count": 59,
+        "fresh_predictions_match_all_430_cases": true,
+        "metadata_score_invariance_checked": true,
+        "artifact_sha256": "f7bfa0b73a594c167b63f1dad4db4304e0badf97638fe7fb62b6af225b42093f",
+        "score_reproduction": {
+          "cases": 430,
+          "candidate_scores": 5977,
+          "batch_shape_changed_score_count": 196,
+          "batch_shape_max_absolute_score_delta": 4.440892098500626e-16,
+          "batch_ranking_order_changes": [],
+          "per_case_inference_exact_mismatch_cases": [],
+          "interpretation": "Floating-point roundoff changes batched logistic scores at machine precision; candidate ordering is unchanged, and reproduction using original per-case inference is exact."
+        }
+      },
+      "random_forest": {
+        "training_cases": 150,
+        "training_ids_match_train_only": true,
+        "predictor_count": 59,
+        "fresh_predictions_match_all_430_cases": true,
+        "metadata_score_invariance_checked": true,
+        "artifact_sha256": "dc1850c6948fde317c333a8a532fcafa0a96c1eab960bfbb3ce157a694ee00e7"
+      },
+      "hist_gradient_boosting": {
+        "training_cases": 150,
+        "training_ids_match_train_only": true,
+        "predictor_count": 59,
+        "fresh_predictions_match_all_430_cases": true,
+        "metadata_score_invariance_checked": true,
+        "artifact_sha256": "638dc47724f3d8722cb5c915d713cff380e1232769345b13864487c99f9ef2fd"
+      },
+      "extra_trees": {
+        "training_cases": 150,
+        "training_ids_match_train_only": true,
+        "predictor_count": 59,
+        "fresh_predictions_match_all_430_cases": true,
+        "metadata_score_invariance_checked": true,
+        "artifact_sha256": "e6690e11044d954a894e8f2fb48bb11f5324b1dd4fd99629189b004a1f686965"
+      }
+    },
+    "selection": {
+      "independently_computed_validation_winner": "extra_trees",
+      "reported_winner_matches": true,
+      "criterion": "validation Hit@1, validation MRR, lexical name; eligibility by reported validation p95 budget",
+      "test_and_transfer_metrics_excluded_by_source_inspection": true,
+      "replacement_approved": false
+    },
+    "latency_pairing": {
+      "cases": 75,
+      "models": 6,
+      "public_saved_predictions_independently_reproduced": 300,
+      "unique_healthy_baseline_fingerprints": 3,
+      "same_shared_detector_trigger_and_no_future_public_features": true,
+      "null_probabilities": true,
+      "dynamic_dowhy_preparation_samples": [
+        {
+          "component": "frontend",
+          "baseline_samples": 80,
+          "last_baseline": "2026-01-01T00:13:10+00:00",
+          "observation_time": "2026-01-01T00:13:30+00:00"
+        },
+        {
+          "component": "checkout",
+          "baseline_samples": 80,
+          "last_baseline": "2026-01-01T00:13:10+00:00",
+          "observation_time": "2026-01-01T00:13:30+00:00"
+        },
+        {
+          "component": "payment",
+          "baseline_samples": 80,
+          "last_baseline": "2026-01-01T00:13:10+00:00",
+          "observation_time": "2026-01-01T00:13:30+00:00"
+        },
+        {
+          "component": "catalog",
+          "baseline_samples": 80,
+          "last_baseline": "2026-01-01T00:13:10+00:00",
+          "observation_time": "2026-01-01T00:13:30+00:00"
+        },
+        {
+          "component": "postgres",
+          "baseline_samples": 80,
+          "last_baseline": "2026-01-01T00:13:10+00:00",
+          "observation_time": "2026-01-01T00:13:30+00:00"
+        }
+      ],
+      "cache_inspection": "DoWhy key hashes only nodes/edges/healthy numeric baseline; history is run-scoped. IsolationForest key hashes only healthy numeric baseline. Saved public models load once and are not fitted in latency benchmark.",
+      "timing_limit": "Caches and fitting scopes differ; timings are described per model and do not measure production throughput."
+    },
+    "source_files_sha256": {
+      "rca/multivariate_data.py": "88c7a59824801340b0a300ef3a30aad6197396c25a4029e7846b44ebbc7b71e7",
+      "rca/multivariate_models.py": "cb2f21fdf49142fe10d10fe8466949f4d2505938916f10ac841d6b4973f04de6",
+      "scripts/run_diagnosis_benchmark.py": "a0984388a8615f4dcb67202c0ddeabc06a4bf2024d2e21fa55354f82b675dc6a",
+      "rca/latency_benchmark.py": "3a3e824814793d0cafd2f85a958b5203030868fbe702febbb1400b71c42ae6da",
+      "rca/dowhy_engine.py": "7e08e0d45fd234e1af283f5fd3efca286c1f02fd75f76a33aa92a9d173535c4b"
+    }
+  },
+  "limitations": [
+    "Exact SHA256 duplicate checks detect identical raw files, not near-duplicate or correlated captures.",
+    "RE1 split repeats known service/fault families; it does not establish unseen-family or production accuracy.",
+    "Public supervised evaluation uses known injection time and a 300-second post-injection window; online onset detection and end-to-end latency are not measured by that benchmark.",
+    "RE2 is excluded from fitting and validation selection, but there is no claim of independence of the source experiments beyond the observed case/path/hash separation.",
+    "Synthetic latency experiments use the supplied correct synchronous graph and additive mechanisms; production graph discovery and causal assumptions are not validated.",
+    "Code inspection plus current artifact reproduction cannot prove that no human historically viewed test results or iterated on the protocol.",
+    "Unseen-system models are created separately by the runner; this audit checks their source split logic but does not refit them or reproduce their unsaved fitted state.",
+    "Healthy synthetic controls are short and do not establish production false-alert rates."
+  ]
+}

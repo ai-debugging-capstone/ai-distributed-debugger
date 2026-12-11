@@ -130,6 +130,20 @@ class WorkerConfigurationTests(unittest.TestCase):
         self.assertEqual(type(heuristic.ranker).__name__, "HeuristicRootCauseRanker")
         self.assertEqual(type(champion.ranker).__name__, "HeuristicRootCauseRanker")
 
+    def test_multivariate_selection_uses_configured_artifact_and_default_stays_dowhy(self) -> None:
+        with (
+            patch("rca.multivariate_online.MultivariateRootCauseRanker") as provider,
+            patch("rca.worker.load_champion_artifact") as load,
+        ):
+            worker = RCAWorker(WorkerSettings(
+                "postgresql://unused", analysis_engine="multivariate",
+                multivariate_model_path="artifacts/evaluated-model.pkl",
+            ))
+        self.assertIs(worker.ranker, provider.return_value)
+        self.assertEqual(provider.call_args.args[0], "artifacts/evaluated-model.pkl")
+        self.assertEqual(WorkerSettings("postgresql://unused").analysis_engine, "dowhy")
+        load.assert_not_called()
+
     def run_bucket(self, worker, result, lifecycle, events=None):
         connection = MagicMock()
         connection.__enter__.return_value = connection

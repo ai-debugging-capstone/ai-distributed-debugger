@@ -1,0 +1,1313 @@
+{
+  "schema_version": 1,
+  "created_at": "2026-12-08T17:52:58.361545+00:00",
+  "source": {
+    "repository": "phamquiluan/RCAEval",
+    "revision": "8b6c06a7a15bcecdbf70b611a13b789c5925dc17",
+    "mirror_url": "https://huggingface.co/datasets/phamquiluan/RCAEval/tree/8b6c06a7a15bcecdbf70b611a13b789c5925dc17",
+    "original_dataset_url": "https://zenodo.org/records/14590730",
+    "original_dataset_doi": "10.5281/zenodo.14590730",
+    "original_license": "CC-BY-4.0",
+    "mirror_card_license": "MIT",
+    "license_note": "The original Zenodo dataset declares CC-BY-4.0 while the author's Parquet mirror card declares MIT. Preserve attribution to the original dataset and its authors; do not interpret this importer as resolving the difference between the source declarations.",
+    "citation": "Pham, Luan; Zhang, Hongyu; Ha, Huong; Salim, Flora; Zhang, Xiuzhen. RCAEval: A Benchmark for Root Cause Analysis of Microservice Systems with Telemetry Data. Companion Proceedings of The ACM Web Conference 2025, pp. 777-780."
+  },
+  "window_seconds_each_side": 600,
+  "window_boundaries": "[injection-window, injection), [injection, injection+window)",
+  "method": "Deterministic counts plus manually selected excerpts; not an automated diagnosis benchmark.",
+  "cases": [
+    {
+      "case": "re2ss_carts_delay_1",
+      "dataset": "RE2-SS",
+      "inject_time": 1705662624,
+      "inject_time_utc": "2024-01-19T11:10:24Z",
+      "label_annotation": {
+        "root_cause_service": "carts",
+        "fault": "delay",
+        "fault_description": "network delay",
+        "used_as_prediction_features": false
+      },
+      "source_files": {
+        "logs.parquet": {
+          "path": "re2ss_carts_delay_1/logs.parquet",
+          "sha256": "63658d9ad8e0e88f1b82d811219f1dde863e4603ffe1d62cde15fdca10d64488"
+        },
+        "metrics.parquet": {
+          "path": "re2ss_carts_delay_1/metrics.parquet",
+          "sha256": "cdd740ff7715f0c77acdb7bd4e8045ebc04f26fa54857c0ac5d8baa68286712c"
+        },
+        "inject_time.txt": {
+          "path": "re2ss_carts_delay_1/inject_time.txt",
+          "sha256": "e03d56f9096f1c428b587ef5273aa9678c24695428448c4c6ffac8056d66fce8"
+        }
+      },
+      "log_observations": {
+        "total_source_rows": 83040,
+        "complete_recording": {
+          "start_utc": "2024-01-19T10:58:24Z",
+          "end_utc": "2024-01-19T11:22:24Z",
+          "rows": {
+            "before": 43435,
+            "after": 39605
+          },
+          "phase_definition": "All recorded rows split at injection; separate from the fixed ten-minute windows.",
+          "diagnostic_pattern_match_rows": {
+            "zipkin_dns": {
+              "before": 36,
+              "after": 62
+            }
+          }
+        },
+        "window_rows": 69151,
+        "root_service_rows": {
+          "before": 400,
+          "after": 682
+        },
+        "keyword_match_rows": {
+          "before": 4351,
+          "after": 3939
+        },
+        "root_service_keyword_match_rows": {
+          "before": 32,
+          "after": 54
+        },
+        "keyword_definition": "error|exception|fail|timeout|refused|panic|retry",
+        "count_semantics": "Matching log rows, not parsed severity counts, unique failures, or causal proof.",
+        "components": [
+          {
+            "service": "carts",
+            "rows": {
+              "before": 400,
+              "after": 682
+            },
+            "keyword_matches": {
+              "before": 32,
+              "after": 54
+            }
+          },
+          {
+            "service": "carts-db",
+            "rows": {
+              "before": 10,
+              "after": 17
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "catalogue",
+            "rows": {
+              "before": 1634,
+              "after": 1509
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "front-end",
+            "rows": {
+              "before": 19711,
+              "after": 17783
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "orders",
+            "rows": {
+              "before": 1234,
+              "after": 1110
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "payment",
+            "rows": {
+              "before": 1017,
+              "after": 955
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "queue-master",
+            "rows": {
+              "before": 5553,
+              "after": 4995
+            },
+            "keyword_matches": {
+              "before": 4319,
+              "after": 3885
+            }
+          },
+          {
+            "service": "session-db",
+            "rows": {
+              "before": 10,
+              "after": 10
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "shipping",
+            "rows": {
+              "before": 617,
+              "after": 555
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "user",
+            "rows": {
+              "before": 5947,
+              "after": 5402
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          }
+        ],
+        "diagnostic_pattern_match_rows": {
+          "zipkin_dns": {
+            "before": 32,
+            "after": 54
+          }
+        },
+        "selected_excerpts": [
+          {
+            "source_row_index": 8710,
+            "timestamp": 1705662050,
+            "timestamp_utc": "2024-01-19T11:00:50Z",
+            "seconds_after_injection": -574,
+            "service": "carts",
+            "excerpt": "2024-01-19 11:00:50.300  WARN [carts,,,] 1 --- [tion/x-thrift})] z.r.AsyncReporter$BoundedAsyncReporter   : Dropped 2 spans due to UnknownHostException(zipkin)",
+            "inside_analysis_window": true,
+            "selection_reason": "root-service baseline keyword match"
+          },
+          {
+            "source_row_index": 44189,
+            "timestamp": 1705662637,
+            "timestamp_utc": "2024-01-19T11:10:37Z",
+            "seconds_after_injection": 13,
+            "service": "carts",
+            "excerpt": "java.net.UnknownHostException: zipkin",
+            "inside_analysis_window": true,
+            "selection_reason": "root-service post-injection keyword match"
+          },
+          {
+            "source_row_index": 67478,
+            "timestamp": 1705663065,
+            "timestamp_utc": "2024-01-19T11:17:45Z",
+            "seconds_after_injection": 441,
+            "service": "carts",
+            "excerpt": "2024-01-19 11:17:44.702  WARN [carts,,,] 1 --- [tion/x-thrift})] z.r.AsyncReporter$BoundedAsyncReporter   : Dropped 4 spans due to UnknownHostException(zipkin)",
+            "inside_analysis_window": true,
+            "selection_reason": "root-service post-injection keyword match"
+          },
+          {
+            "source_row_index": 44205,
+            "timestamp": 1705662637,
+            "timestamp_utc": "2024-01-19T11:10:37Z",
+            "seconds_after_injection": 13,
+            "service": "carts",
+            "excerpt": "\tat zipkin.reporter.urlconnection.URLConnectionSender.send(URLConnectionSender.java:174) ~[zipkin-sender-urlconnection-0.6.9.jar!/:na]",
+            "inside_analysis_window": true,
+            "selection_reason": "manual diagnostic pattern in complete recording"
+          },
+          {
+            "source_row_index": 44206,
+            "timestamp": 1705662637,
+            "timestamp_utc": "2024-01-19T11:10:37Z",
+            "seconds_after_injection": 13,
+            "service": "carts",
+            "excerpt": "\tat zipkin.reporter.urlconnection.URLConnectionSender.sendSpans(URLConnectionSender.java:135) ~[zipkin-sender-urlconnection-0.6.9.jar!/:na]",
+            "inside_analysis_window": true,
+            "selection_reason": "manual diagnostic pattern in complete recording"
+          },
+          {
+            "source_row_index": 44207,
+            "timestamp": 1705662637,
+            "timestamp_utc": "2024-01-19T11:10:37Z",
+            "seconds_after_injection": 13,
+            "service": "carts",
+            "excerpt": "\tat zipkin.reporter.AsyncReporter$BoundedAsyncReporter.flush(AsyncReporter.java:228) [zipkin-reporter-0.6.9.jar!/:na]",
+            "inside_analysis_window": true,
+            "selection_reason": "manual diagnostic pattern in complete recording"
+          },
+          {
+            "source_row_index": 44208,
+            "timestamp": 1705662637,
+            "timestamp_utc": "2024-01-19T11:10:37Z",
+            "seconds_after_injection": 13,
+            "service": "carts",
+            "excerpt": "\tat zipkin.reporter.AsyncReporter$Builder.lambda$build$0(AsyncReporter.java:153) [zipkin-reporter-0.6.9.jar!/:na]",
+            "inside_analysis_window": true,
+            "selection_reason": "manual diagnostic pattern in complete recording"
+          },
+          {
+            "source_row_index": 44209,
+            "timestamp": 1705662637,
+            "timestamp_utc": "2024-01-19T11:10:37Z",
+            "seconds_after_injection": 13,
+            "service": "carts",
+            "excerpt": "\tat zipkin.reporter.AsyncReporter$Builder$$Lambda$1.run(Unknown Source) [zipkin-reporter-0.6.9.jar!/:na]",
+            "inside_analysis_window": true,
+            "selection_reason": "manual diagnostic pattern in complete recording"
+          }
+        ]
+      },
+      "root_service_metrics": {
+        "carts_cpu": {
+          "before_samples": 600,
+          "after_samples": 600,
+          "before_median": 3.56138820769802,
+          "after_median": 2.124247481551471,
+          "before_p95": 8.691621603428548,
+          "after_p95": 3.1758320011626413,
+          "median_ratio": 0.5964661411973743,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        },
+        "carts_mem": {
+          "before_samples": 600,
+          "after_samples": 600,
+          "before_median": 208969728.0,
+          "after_median": 213229568.0,
+          "before_p95": 414719590.39999986,
+          "after_p95": 213983232.0,
+          "median_ratio": 1.0203849621702143,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        },
+        "carts_diskio": {
+          "before_samples": 600,
+          "after_samples": 600,
+          "before_median": 0.0,
+          "after_median": 0.0,
+          "before_p95": 0.0,
+          "after_p95": 0.0,
+          "median_ratio": null,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        },
+        "carts_socket": {
+          "before_samples": 600,
+          "after_samples": 600,
+          "before_median": 12.0,
+          "after_median": 27.0,
+          "before_p95": 26.049999999999955,
+          "after_p95": 29.0,
+          "median_ratio": 2.25,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        },
+        "carts_workload": {
+          "before_samples": 600,
+          "after_samples": 600,
+          "before_median": 8.267,
+          "after_median": 7.4,
+          "before_p95": 9.470299999999998,
+          "after_p95": 8.601,
+          "median_ratio": 0.8951251965646547,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        },
+        "carts_error": {
+          "before_samples": 600,
+          "after_samples": 600,
+          "before_median": 0.0,
+          "after_median": 0.0,
+          "before_p95": 0.0,
+          "after_p95": 0.0,
+          "median_ratio": null,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        },
+        "carts_latency-50": {
+          "before_samples": 600,
+          "after_samples": 600,
+          "before_median": 0.015325278810408923,
+          "after_median": 1.2985781990521328,
+          "before_p95": 0.016494565217391302,
+          "after_p95": 1.3369428897180762,
+          "median_ratio": 84.73439309764068,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        },
+        "carts_latency-90": {
+          "before_samples": 600,
+          "after_samples": 600,
+          "before_median": 0.02396681251163657,
+          "after_median": 2.2597222222222224,
+          "before_p95": 0.024920246189156416,
+          "after_p95": 2.268061674008811,
+          "median_ratio": 94.28547167567915,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        }
+      },
+      "separate_source_annotation": null
+    },
+    {
+      "case": "re2ss_orders_cpu_1",
+      "dataset": "RE2-SS",
+      "inject_time": 1705605431,
+      "inject_time_utc": "2024-01-18T19:17:11Z",
+      "label_annotation": {
+        "root_cause_service": "orders",
+        "fault": "cpu",
+        "fault_description": "CPU stress",
+        "used_as_prediction_features": false
+      },
+      "source_files": {
+        "logs.parquet": {
+          "path": "re2ss_orders_cpu_1/logs.parquet",
+          "sha256": "4885fb15dd12517fa77d0e5b4e1ebce85954308e5cf353c1c89aef9c64d19ec1"
+        },
+        "metrics.parquet": {
+          "path": "re2ss_orders_cpu_1/metrics.parquet",
+          "sha256": "0b725ed140cd405b5b7c0b9a01d65271fd628b016d524905ffe108e54bfb01cb"
+        },
+        "inject_time.txt": {
+          "path": "re2ss_orders_cpu_1/inject_time.txt",
+          "sha256": "9eef1a9f2bf785336456979e857d428240e86bd87af6771851498f9012f8a66e"
+        }
+      },
+      "log_observations": {
+        "total_source_rows": 86534,
+        "complete_recording": {
+          "start_utc": "2024-01-18T19:05:11Z",
+          "end_utc": "2024-01-18T19:29:11Z",
+          "rows": {
+            "before": 43363,
+            "after": 43171
+          },
+          "phase_definition": "All recorded rows split at injection; separate from the fixed ten-minute windows.",
+          "diagnostic_pattern_match_rows": {
+            "missing_docker_socket": {
+              "before": 738,
+              "after": 728
+            }
+          }
+        },
+        "window_rows": 72222,
+        "root_service_rows": {
+          "before": 1240,
+          "after": 1202
+        },
+        "keyword_match_rows": {
+          "before": 4386,
+          "after": 4267
+        },
+        "root_service_keyword_match_rows": {
+          "before": 0,
+          "after": 0
+        },
+        "keyword_definition": "error|exception|fail|timeout|refused|panic|retry",
+        "count_semantics": "Matching log rows, not parsed severity counts, unique failures, or causal proof.",
+        "components": [
+          {
+            "service": "carts",
+            "rows": {
+              "before": 576,
+              "after": 750
+            },
+            "keyword_matches": {
+              "before": 46,
+              "after": 60
+            }
+          },
+          {
+            "service": "carts-db",
+            "rows": {
+              "before": 11,
+              "after": 10
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "catalogue",
+            "rows": {
+              "before": 1635,
+              "after": 1609
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "front-end",
+            "rows": {
+              "before": 19718,
+              "after": 19421
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "orders",
+            "rows": {
+              "before": 1240,
+              "after": 1202
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "payment",
+            "rows": {
+              "before": 1020,
+              "after": 1001
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "queue-master",
+            "rows": {
+              "before": 5580,
+              "after": 5409
+            },
+            "keyword_matches": {
+              "before": 4340,
+              "after": 4207
+            }
+          },
+          {
+            "service": "session-db",
+            "rows": {
+              "before": 10,
+              "after": 10
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "shipping",
+            "rows": {
+              "before": 620,
+              "after": 601
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "user",
+            "rows": {
+              "before": 5963,
+              "after": 5836
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          }
+        ],
+        "diagnostic_pattern_match_rows": {
+          "missing_docker_socket": {
+            "before": 620,
+            "after": 601
+          }
+        },
+        "selected_excerpts": [
+          {
+            "source_row_index": 43391,
+            "timestamp": 1705605431,
+            "timestamp_utc": "2024-01-18T19:17:11Z",
+            "seconds_after_injection": 0,
+            "service": "orders",
+            "excerpt": "2024-01-18 19:17:10.708  INFO [orders,<HEX_ID>,<HEX_ID>,false] 7 --- [p-nio-80-exec-6] w.w.s.o.controllers.OrdersController     : Sending payment request: PaymentRequest{address=Address{<REDACTED>}, card=Card{<REDACTED>}, customer=Customer{id=null, firstName='<REDACTED>', lastName='<REDACTED>', username='<REDACTED>', addresses=[], cards=[]}}",
+            "inside_analysis_window": true,
+            "selection_reason": "root-service log present without error keyword"
+          },
+          {
+            "source_row_index": 43396,
+            "timestamp": 1705605431,
+            "timestamp_utc": "2024-01-18T19:17:11Z",
+            "seconds_after_injection": 0,
+            "service": "queue-master",
+            "excerpt": "2024-01-18 19:17:10.718  INFO 8 --- [ool-6-thread-19] w.weave.socks.queuemaster.DockerSpawner  : Spawning new container",
+            "inside_analysis_window": true,
+            "selection_reason": "manual diagnostic pattern in complete recording"
+          },
+          {
+            "source_row_index": 43403,
+            "timestamp": 1705605431,
+            "timestamp_utc": "2024-01-18T19:17:11Z",
+            "seconds_after_injection": 0,
+            "service": "queue-master",
+            "excerpt": "2024-01-18 19:17:10.720 ERROR 8 --- [ool-6-thread-19] w.weave.socks.queuemaster.DockerSpawner  : Exception trying to launch/remove worker container. javax.ws.rs.ProcessingException: org.newsclub.net.unix.AFUNIXSocketException: No such file or directory (socket: /var/run/docker.sock)",
+            "inside_analysis_window": true,
+            "selection_reason": "manual diagnostic pattern in complete recording"
+          },
+          {
+            "source_row_index": 43426,
+            "timestamp": 1705605431,
+            "timestamp_utc": "2024-01-18T19:17:11Z",
+            "seconds_after_injection": 0,
+            "service": "queue-master",
+            "excerpt": "2024-01-18 19:17:10.814  INFO 8 --- [ool-6-thread-22] w.weave.socks.queuemaster.DockerSpawner  : Spawning new container",
+            "inside_analysis_window": true,
+            "selection_reason": "manual diagnostic pattern in complete recording"
+          },
+          {
+            "source_row_index": 43433,
+            "timestamp": 1705605431,
+            "timestamp_utc": "2024-01-18T19:17:11Z",
+            "seconds_after_injection": 0,
+            "service": "queue-master",
+            "excerpt": "2024-01-18 19:17:10.815 ERROR 8 --- [ool-6-thread-22] w.weave.socks.queuemaster.DockerSpawner  : Exception trying to launch/remove worker container. javax.ws.rs.ProcessingException: org.newsclub.net.unix.AFUNIXSocketException: No such file or directory (socket: /var/run/docker.sock)",
+            "inside_analysis_window": true,
+            "selection_reason": "manual diagnostic pattern in complete recording"
+          },
+          {
+            "source_row_index": 43456,
+            "timestamp": 1705605431,
+            "timestamp_utc": "2024-01-18T19:17:11Z",
+            "seconds_after_injection": 0,
+            "service": "queue-master",
+            "excerpt": "2024-01-18 19:17:11.121  INFO 8 --- [ool-6-thread-21] w.weave.socks.queuemaster.DockerSpawner  : Spawning new container",
+            "inside_analysis_window": true,
+            "selection_reason": "manual diagnostic pattern in complete recording"
+          }
+        ]
+      },
+      "root_service_metrics": {
+        "orders_cpu": {
+          "before_samples": 600,
+          "after_samples": 600,
+          "before_median": 0.9825969258153642,
+          "after_median": 49.98568925534659,
+          "before_p95": 1.066833940505213,
+          "after_p95": 50.04152438315255,
+          "median_ratio": 50.87100106065181,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        },
+        "orders_mem": {
+          "before_samples": 600,
+          "after_samples": 600,
+          "before_median": 329641984.0,
+          "after_median": 335458304.0,
+          "before_p95": 329707520.0,
+          "after_p95": 335650816.0,
+          "median_ratio": 1.0176443544278633,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        },
+        "orders_socket": {
+          "before_samples": 600,
+          "after_samples": 600,
+          "before_median": 18.0,
+          "after_median": 20.0,
+          "before_p95": 19.0,
+          "after_p95": 25.0,
+          "median_ratio": 1.1111111111111112,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        },
+        "orders_workload": {
+          "before_samples": 600,
+          "after_samples": 600,
+          "before_median": 2.0,
+          "after_median": 2.0,
+          "before_p95": 2.733,
+          "after_p95": 2.603349999999997,
+          "median_ratio": 1.0,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        },
+        "orders_error": {
+          "before_samples": 600,
+          "after_samples": 600,
+          "before_median": 0.0,
+          "after_median": 0.0,
+          "before_p95": 0.0,
+          "after_p95": 0.0,
+          "median_ratio": null,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        },
+        "orders_latency-50": {
+          "before_samples": 600,
+          "after_samples": 600,
+          "before_median": 0.03735795454545455,
+          "after_median": 0.05765306122448979,
+          "before_p95": 0.038100198412698405,
+          "after_p95": 0.065,
+          "median_ratio": 1.5432606502677115,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        },
+        "orders_latency-90": {
+          "before_samples": 600,
+          "after_samples": 600,
+          "before_median": 0.047643678160919536,
+          "after_median": 0.0938235294117647,
+          "before_p95": 0.04897222222222222,
+          "after_p95": 0.12882954545454528,
+          "median_ratio": 1.969275526857305,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        }
+      },
+      "separate_source_annotation": null
+    },
+    {
+      "case": "re3ob_emailservice_f1_1",
+      "dataset": "RE3-OB",
+      "inject_time": 1731911680,
+      "inject_time_utc": "2024-11-18T06:34:40Z",
+      "label_annotation": {
+        "root_cause_service": "emailservice",
+        "fault": "f1",
+        "fault_description": "code-level fault F1",
+        "used_as_prediction_features": false
+      },
+      "source_files": {
+        "logs.parquet": {
+          "path": "re3ob_emailservice_f1_1/logs.parquet",
+          "sha256": "463675c417315ef5538c4b728698e6964bf0fe618daa94f06693f4f54989d511"
+        },
+        "metrics.parquet": {
+          "path": "re3ob_emailservice_f1_1/metrics.parquet",
+          "sha256": "eaab590e8a3716ccf57fa8b34f7e2e9bd25dbff26316e5d287888d8ce5d69cef"
+        },
+        "inject_time.txt": {
+          "path": "re3ob_emailservice_f1_1/inject_time.txt",
+          "sha256": "87eeb5dd93d04217cedf832dcc31b8c03219af10d992585c88cb1f7e333bf7f4"
+        }
+      },
+      "log_observations": {
+        "total_source_rows": 70076,
+        "complete_recording": {
+          "start_utc": "2024-11-18T06:22:40Z",
+          "end_utc": "2024-11-18T06:46:40Z",
+          "rows": {
+            "before": 34769,
+            "after": 35307
+          },
+          "phase_definition": "All recorded rows split at injection; separate from the fixed ten-minute windows.",
+          "diagnostic_pattern_match_rows": {
+            "missing_check_attribute": {
+              "before": 0,
+              "after": 8
+            },
+            "no_healthy_upstream": {
+              "before": 0,
+              "after": 129
+            }
+          }
+        },
+        "window_rows": 58336,
+        "root_service_rows": {
+          "before": 112,
+          "after": 29
+        },
+        "keyword_match_rows": {
+          "before": 0,
+          "after": 121
+        },
+        "root_service_keyword_match_rows": {
+          "before": 0,
+          "after": 7
+        },
+        "keyword_definition": "error|exception|fail|timeout|refused|panic|retry",
+        "count_semantics": "Matching log rows, not parsed severity counts, unique failures, or causal proof.",
+        "components": [
+          {
+            "service": "adservice",
+            "rows": {
+              "before": 1819,
+              "after": 1814
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "cartservice",
+            "rows": {
+              "before": 3054,
+              "after": 3088
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "checkoutservice",
+            "rows": {
+              "before": 336,
+              "after": 345
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 114
+            }
+          },
+          {
+            "service": "currencyservice",
+            "rows": {
+              "before": 9430,
+              "after": 9685
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "emailservice",
+            "rows": {
+              "before": 112,
+              "after": 29
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 7
+            }
+          },
+          {
+            "service": "frontend",
+            "rows": {
+              "before": 9861,
+              "after": 10067
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "paymentservice",
+            "rows": {
+              "before": 224,
+              "after": 230
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "recommendationservice",
+            "rows": {
+              "before": 2292,
+              "after": 2286
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "redis",
+            "rows": {
+              "before": 10,
+              "after": 10
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "shippingservice",
+            "rows": {
+              "before": 1800,
+              "after": 1844
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          }
+        ],
+        "diagnostic_pattern_match_rows": {
+          "missing_check_attribute": {
+            "before": 0,
+            "after": 7
+          },
+          "no_healthy_upstream": {
+            "before": 0,
+            "after": 107
+          }
+        },
+        "selected_excerpts": [
+          {
+            "source_row_index": 35191,
+            "timestamp": 1731911689,
+            "timestamp_utc": "2024-11-18T06:34:49Z",
+            "seconds_after_injection": 9,
+            "service": "emailservice",
+            "excerpt": "AttributeError: '_Server' object has no attribute 'Check'",
+            "inside_analysis_window": true,
+            "selection_reason": "root-service post-injection keyword match"
+          },
+          {
+            "source_row_index": 35264,
+            "timestamp": 1731911690,
+            "timestamp_utc": "2024-11-18T06:34:50Z",
+            "seconds_after_injection": 10,
+            "service": "checkoutservice",
+            "excerpt": "failed to send order confirmation to \"<EMAIL>\": rpc error: code = Unavailable desc = no healthy upstream",
+            "inside_analysis_window": true,
+            "selection_reason": "manual diagnostic pattern in complete recording"
+          }
+        ]
+      },
+      "root_service_metrics": {
+        "emailservice_cpu": {
+          "before_samples": 600,
+          "after_samples": 28,
+          "before_median": 0.20969747661677085,
+          "after_median": 0.21854955798743825,
+          "before_p95": 0.2347967221540158,
+          "after_p95": 0.21854955798743825,
+          "median_ratio": 1.0422135807902204,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        },
+        "emailservice_mem": {
+          "before_samples": 600,
+          "after_samples": 333,
+          "before_median": 44072960.0,
+          "after_median": 46891008.0,
+          "before_p95": 44077056.0,
+          "after_p95": 46891008.0,
+          "median_ratio": 1.0639405204460965,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        },
+        "emailservice_socket": {
+          "before_samples": 600,
+          "after_samples": 333,
+          "before_median": 3.0,
+          "after_median": 3.0,
+          "before_p95": 3.0,
+          "after_p95": 3.0,
+          "median_ratio": 1.0,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        },
+        "emailservice_workload": {
+          "before_samples": 600,
+          "after_samples": 600,
+          "before_median": 0.4,
+          "after_median": 0.0,
+          "before_p95": 0.736349999999997,
+          "after_p95": 0.533,
+          "median_ratio": 0.0,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        },
+        "emailservice_latency-50": {
+          "before_samples": 600,
+          "after_samples": 230,
+          "before_median": 0.003,
+          "after_median": 0.04318845295980199,
+          "before_p95": 0.003,
+          "after_p95": 0.05,
+          "median_ratio": 14.396150986600663,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        },
+        "emailservice_latency-90": {
+          "before_samples": 600,
+          "after_samples": 230,
+          "before_median": 0.0046,
+          "after_median": 0.19,
+          "before_p95": 0.004600000000000001,
+          "after_p95": 0.19062775,
+          "median_ratio": 41.30434782608696,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        }
+      },
+      "separate_source_annotation": null
+    },
+    {
+      "case": "re3ss_carts_f1_1",
+      "dataset": "RE3-SS",
+      "inject_time": 1732243203,
+      "inject_time_utc": "2024-11-22T02:40:03Z",
+      "label_annotation": {
+        "root_cause_service": "carts",
+        "fault": "f1",
+        "fault_description": "code-level fault F1",
+        "used_as_prediction_features": false
+      },
+      "source_files": {
+        "logs.parquet": {
+          "path": "re3ss_carts_f1_1/logs.parquet",
+          "sha256": "eea9d351ff71dbd1eb2bf77a39db60dc8dc1cead962d8672ffb41627dae9bfbb"
+        },
+        "metrics.parquet": {
+          "path": "re3ss_carts_f1_1/metrics.parquet",
+          "sha256": "8a20a7caba8f268e725d4921ccae887ab1b30c1741019ccd06992ea784e7ff32"
+        },
+        "inject_time.txt": {
+          "path": "re3ss_carts_f1_1/inject_time.txt",
+          "sha256": "a130a8d9d14b547fe9a14b4858f82958380ce8a796bf7bc4fa8b482a14316ed8"
+        }
+      },
+      "log_observations": {
+        "total_source_rows": 84665,
+        "complete_recording": {
+          "start_utc": "2024-11-22T02:28:03Z",
+          "end_utc": "2024-11-22T02:52:03Z",
+          "rows": {
+            "before": 43180,
+            "after": 41485
+          },
+          "phase_definition": "All recorded rows split at injection; separate from the fixed ten-minute windows.",
+          "diagnostic_pattern_match_rows": {
+            "unsupported_post": {
+              "before": 0,
+              "after": 569
+            },
+            "mongodb_socket_exception": {
+              "before": 0,
+              "after": 1
+            }
+          }
+        },
+        "window_rows": 70396,
+        "root_service_rows": {
+          "before": 1822,
+          "after": 1115
+        },
+        "keyword_match_rows": {
+          "before": 4037,
+          "after": 3829
+        },
+        "root_service_keyword_match_rows": {
+          "before": 0,
+          "after": 41
+        },
+        "keyword_definition": "error|exception|fail|timeout|refused|panic|retry",
+        "count_semantics": "Matching log rows, not parsed severity counts, unique failures, or causal proof.",
+        "components": [
+          {
+            "service": "carts",
+            "rows": {
+              "before": 1822,
+              "after": 1115
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 41
+            }
+          },
+          {
+            "service": "carts-db",
+            "rows": {
+              "before": 10,
+              "after": 50
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "catalogue",
+            "rows": {
+              "before": 1620,
+              "after": 1624
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "front-end",
+            "rows": {
+              "before": 18936,
+              "after": 18928
+            },
+            "keyword_matches": {
+              "before": 110,
+              "after": 312
+            }
+          },
+          {
+            "service": "orders",
+            "rows": {
+              "before": 1232,
+              "after": 1216
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 312
+            }
+          },
+          {
+            "service": "orders-db",
+            "rows": {
+              "before": 10,
+              "after": 10
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "payment",
+            "rows": {
+              "before": 1016,
+              "after": 852
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "queue-master",
+            "rows": {
+              "before": 5049,
+              "after": 4068
+            },
+            "keyword_matches": {
+              "before": 3927,
+              "after": 3164
+            }
+          },
+          {
+            "service": "session-db",
+            "rows": {
+              "before": 10,
+              "after": 10
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "shipping",
+            "rows": {
+              "before": 561,
+              "after": 452
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "user",
+            "rows": {
+              "before": 5918,
+              "after": 5884
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          },
+          {
+            "service": "user-db",
+            "rows": {
+              "before": 1,
+              "after": 2
+            },
+            "keyword_matches": {
+              "before": 0,
+              "after": 0
+            }
+          }
+        ],
+        "diagnostic_pattern_match_rows": {
+          "unsupported_post": {
+            "before": 0,
+            "after": 448
+          },
+          "mongodb_socket_exception": {
+            "before": 0,
+            "after": 1
+          }
+        },
+        "selected_excerpts": [
+          {
+            "source_row_index": 44327,
+            "timestamp": 1732243221,
+            "timestamp_utc": "2024-11-22T02:40:21Z",
+            "seconds_after_injection": 18,
+            "service": "carts",
+            "excerpt": "2024-11-22 02:40:21.098  INFO [carts,,,] 7 --- [-carts-db:27017] org.mongodb.driver.cluster               : Exception in monitor thread while connecting to server carts-db:27017\n",
+            "inside_analysis_window": true,
+            "selection_reason": "root-service post-injection keyword match"
+          },
+          {
+            "source_row_index": 44328,
+            "timestamp": 1732243221,
+            "timestamp_utc": "2024-11-22T02:40:21Z",
+            "seconds_after_injection": 18,
+            "service": "carts",
+            "excerpt": "com.mongodb.MongoSocketOpenException: Exception opening socket\n\tat com.mongodb.connection.SocketStream.open(SocketStream.java:63) ~[mongodb-driver-core-3.2.2.jar!/:na]\n\tat com.mongodb.connection.InternalStreamConnection.open(InternalStreamConnection.java:114) ~[mongodb-driver-core-3.2.2.jar!/:na]\n\tat com.mongodb.connection.DefaultServerMonitor$ServerMonitorRunnable.run(DefaultServerMonitor.java:142) ~[mongodb-driver-core-3.2.2.jar!/:na]\n\tat java.lang.Thread.run(Thread.java:748) [na:1.8.0_131]",
+            "inside_analysis_window": true,
+            "selection_reason": "root-service post-injection keyword match"
+          },
+          {
+            "source_row_index": 44329,
+            "timestamp": 1732243221,
+            "timestamp_utc": "2024-11-22T02:40:21Z",
+            "seconds_after_injection": 18,
+            "service": "carts",
+            "excerpt": "Caused by: java.net.ConnectException: Connection refused (Connection refused)\n\tat java.net.PlainSocketImpl.socketConnect(Native Method) ~[na:1.8.0_131]\n\tat java.net.AbstractPlainSocketImpl.doConnect(AbstractPlainSocketImpl.java:350) ~[na:1.8.0_131]\n\tat java.net.AbstractPlainSocketImpl.connectToAddress(AbstractPlainSocketImpl.java:206) ~[na:1.8.0_131]\n\tat java.net.AbstractPlainSocketImpl.connect(AbstractPlainSocketImpl.java:188) ~[na:1.8.0_131]\n\tat java.net.SocksSocketImpl.connect(SocksSocketImpl.java:392) ~[na:1.8.0_131]\n\tat java.net.Socket.connect(Socket.java:589) ~[na:1.8.0_131]\n\tat com.mongodb.connection.SocketStreamHelper.initialize(SocketStreamHelper.java:50) ~[mongodb-driver-core-3.2.2.jar!/:na]\n\tat com.mongodb.connection.SocketStream.open(SocketStream.java:58) ~[mongodb-driver-core-3.2.2.jar!/:na]\n\t... 3 common frames omitted\n",
+            "inside_analysis_window": true,
+            "selection_reason": "root-service post-injection keyword match"
+          },
+          {
+            "source_row_index": 51470,
+            "timestamp": 1732243371,
+            "timestamp_utc": "2024-11-22T02:42:51Z",
+            "seconds_after_injection": 168,
+            "service": "carts",
+            "excerpt": "2024-11-22 02:42:50.988  WARN [carts,<HEX_ID>,<HEX_ID>,false] 7 --- [-nio-80-exec-24] o.s.web.servlet.PageNotFound             : Request method 'POST' not supported",
+            "inside_analysis_window": true,
+            "selection_reason": "manual diagnostic pattern in complete recording"
+          },
+          {
+            "source_row_index": 51504,
+            "timestamp": 1732243371,
+            "timestamp_utc": "2024-11-22T02:42:51Z",
+            "seconds_after_injection": 168,
+            "service": "carts",
+            "excerpt": "2024-11-22 02:42:50.989  WARN [carts,<HEX_ID>,<HEX_ID>,false] 7 --- [-nio-80-exec-25] o.s.web.servlet.PageNotFound             : Request method 'POST' not supported",
+            "inside_analysis_window": true,
+            "selection_reason": "manual diagnostic pattern in complete recording"
+          },
+          {
+            "source_row_index": 51523,
+            "timestamp": 1732243371,
+            "timestamp_utc": "2024-11-22T02:42:51Z",
+            "seconds_after_injection": 168,
+            "service": "carts",
+            "excerpt": "2024-11-22 02:42:50.990  WARN [carts,<HEX_ID>,<HEX_ID>,false] 7 --- [-nio-80-exec-14] o.s.web.servlet.PageNotFound             : Request method 'POST' not supported",
+            "inside_analysis_window": true,
+            "selection_reason": "manual diagnostic pattern in complete recording"
+          },
+          {
+            "source_row_index": 51525,
+            "timestamp": 1732243371,
+            "timestamp_utc": "2024-11-22T02:42:51Z",
+            "seconds_after_injection": 168,
+            "service": "carts",
+            "excerpt": "2024-11-22 02:42:51.084  WARN [carts,<HEX_ID>,<HEX_ID>,false] 7 --- [p-nio-80-exec-6] o.s.web.servlet.PageNotFound             : Request method 'POST' not supported",
+            "inside_analysis_window": true,
+            "selection_reason": "manual diagnostic pattern in complete recording"
+          },
+          {
+            "source_row_index": 51526,
+            "timestamp": 1732243371,
+            "timestamp_utc": "2024-11-22T02:42:51Z",
+            "seconds_after_injection": 168,
+            "service": "carts",
+            "excerpt": "2024-11-22 02:42:51.086  WARN [carts,<HEX_ID>,<HEX_ID>,false] 7 --- [-nio-80-exec-11] o.s.web.servlet.PageNotFound             : Request method 'POST' not supported",
+            "inside_analysis_window": true,
+            "selection_reason": "manual diagnostic pattern in complete recording"
+          }
+        ]
+      },
+      "root_service_metrics": {
+        "carts_cpu": {
+          "before_samples": 600,
+          "after_samples": 600,
+          "before_median": 4.9533363534374635,
+          "after_median": 4.3771708772717,
+          "before_p95": 9.382483262421381,
+          "after_p95": 30.03263006885698,
+          "median_ratio": 0.8836813341444253,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        },
+        "carts_mem": {
+          "before_samples": 600,
+          "after_samples": 600,
+          "before_median": 329826304.0,
+          "after_median": 446873600.0,
+          "before_p95": 331862016.0,
+          "after_p95": 652161024.0,
+          "median_ratio": 1.3548755650489295,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        },
+        "carts_socket": {
+          "before_samples": 600,
+          "after_samples": 600,
+          "before_median": 20.0,
+          "after_median": 32.0,
+          "before_p95": 22.0,
+          "after_p95": 75.0,
+          "median_ratio": 1.6,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        },
+        "carts_workload": {
+          "before_samples": 600,
+          "after_samples": 600,
+          "before_median": 8.267,
+          "after_median": 8.067,
+          "before_p95": 9.667,
+          "after_p95": 10.467,
+          "median_ratio": 0.9758074271198743,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        },
+        "carts_error": {
+          "before_samples": 600,
+          "after_samples": 600,
+          "before_median": 0.0,
+          "after_median": 2.2,
+          "before_p95": 0.0,
+          "after_p95": 8.618649999999985,
+          "median_ratio": null,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        },
+        "carts_latency-50": {
+          "before_samples": 600,
+          "after_samples": 600,
+          "before_median": 0.018816489361702125,
+          "after_median": 0.015795553506480202,
+          "before_p95": 0.020585443037974684,
+          "after_p95": 0.06758424686864437,
+          "median_ratio": 0.8394527375882059,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        },
+        "carts_latency-90": {
+          "before_samples": 600,
+          "after_samples": 600,
+          "before_median": 0.04672297297297299,
+          "after_median": 0.024708502024291503,
+          "before_p95": 0.09750000000000006,
+          "after_p95": 1.1890139534883624,
+          "median_ratio": 0.5288298336363183,
+          "units": "source-native; no automatic milliseconds/percentage assumption"
+        }
+      },
+      "separate_source_annotation": {
+        "source_file": "root_cause.txt",
+        "sha256": "915d20898a9754a00cf72a613065c3c01c04e5389766c88c260ba2fe845f3e4a",
+        "excerpt": "02:51,<HEX_ID>,carts,\"2024-11-22 02:51:59.404  WARN [carts,<HEX_ID>,<HEX_ID>,false] 7 --- [-nio-80-exec-17] o.s.web.servlet.PageNotFound             : Request method 'POST' not supported\",carts-7f4f67d778-nfbfj,<HOST>\n",
+        "timestamp_utc": "2024-11-22T02:51:59.404638Z",
+        "seconds_after_injection": 716.405,
+        "inside_analysis_window": false
+      }
+    }
+  ]
+}

@@ -9,6 +9,13 @@ library for supported latency incidents. Existing statistical detection and
 heuristic diagnosis remain available when causal attribution is not applicable.
 No paid service, API key, or LLM is required.
 
+The multivariate evaluation pipeline also trains four existing scikit-learn
+models on public RCAEval failure telemetry: logistic regression, random forest,
+histogram gradient boosting, and Extra Trees. They jointly analyze changes in
+resource, latency, error, traffic, and other observed signals to rank services.
+An optional worker mode runs these saved models with supporting evidence and
+explicit fallback. DoWhy remains the default while alternatives are evaluated.
+
 PostgreSQL is the durable store behind the system. It is deliberately not the
 center of the product: the product is the analysis loop that turns telemetry into
 an explainable debugging decision.
@@ -40,6 +47,7 @@ Existing DoWhy GCM latency attribution
         +---- healthy baseline + reviewed latency causal assumptions
         +---- explicit heuristic fallback for unsupported/insufficient data
         +---- optional tabular champion for comparison
+        +---- optional trained multivariate service diagnosis
         |
         v
 Evidence, uncertainty, runbook, and developer feedback
@@ -130,8 +138,10 @@ If the stack already has a PostgreSQL volume, apply the
 [runbook catalog upgrade](docs/FINAL_RUNBOOK_IMPROVEMENTS.md#upgrade-an-existing-deployment)
 before starting the updated API and dashboard.
 
-`RCA_ANALYSIS_ENGINE=dowhy` is the default. Set it to `heuristic` for the
-deterministic comparison or `champion` for the historical tabular model, then
+`RCA_ANALYSIS_ENGINE=dowhy` is the default. Set it to `multivariate` with a
+locally trained artifact for the supervised comparison described below,
+`heuristic` for the deterministic comparison, or `champion` for the historical
+tabular model. Then
 recreate `rca-worker` with `docker compose up -d --build rca-worker`. The dashboard
 shows the engine that actually produced the selected incident's candidates,
 including a fallback reason when DoWhy did not run.
@@ -319,6 +329,64 @@ filters are exact matches and apply to every exporter query. The complete
 selector is frozen into the metadata sidecar and PostgreSQL snapshot record, so
 a later training result can be traced to the precise set of real captures.
 
+## Public failure data and trained multivariate diagnosis
+
+The completed [benchmark and model comparison](docs/benchmarks/2026-12-08/RESULTS.md)
+uses **430 public injected-failure recordings** from RCAEval's Online Boutique
+and Sock Shop systems. Entire cases stay together: 150 RE1 cases train the
+models, 50 select a challenger, and 50 test it. Another 180 RE2 cases remain
+outside training and selection. Ground-truth labels and service identities are
+excluded from the 59 numeric predictors. The raw inputs, splits, per-case
+predictions, artifact hashes, and package versions are auditable.
+
+The validation-selected Extra Trees model achieves **48/50 Hit@1** on the RE1
+test and **166/180 Hit@1** on RE2, versus 33/50 and 114/180 for the metric-shift
+baseline. Delay faults remain harder: **21/30** RE2 cases. These are benchmark
+results, not production accuracy or calibrated causal probabilities. See the
+report for all four models, confidence intervals, errors, domain-transfer
+stress, and the separate paired latency comparison with DoWhy.
+
+Reproduce training and analysis from the repository root:
+
+```powershell
+python -m pip install -r rca/requirements-benchmark.txt
+python scripts/fetch_failure_datasets.py --log-cases re2ss_carts_delay_1 re2ss_orders_cpu_1 re3ob_emailservice_f1_1 re3ss_carts_f1_1
+python scripts/run_diagnosis_benchmark.py
+python -m rca.latency_benchmark --multivariate-model-dir artifacts/multivariate-rcaeval-v1 --output .runtime/benchmarks/latency-matrix-transfer.json
+python scripts/analyze_failure_logs.py
+python scripts/publish_diagnosis_report.py
+```
+
+Downloads are pinned to the author's dataset revision and checksum-verified.
+The selected inputs total about 80 MB. The pipeline fits actual estimators;
+it does not assign a model name to a hand-written ranking rule. Fitting and
+preprocessing use training cases only. The four public-trained models remain
+separate from the synthetic latency generator and from the historical compact
+champion. The [four reviewed log case studies](docs/benchmarks/2026-12-08/LOG_CASE_STUDIES.md)
+show why errors alone, or latency alone, can identify the wrong component.
+
+To exercise the saved challenger through the application, set these values in
+`.env`, then recreate the worker:
+
+```dotenv
+RCA_ANALYSIS_ENGINE=multivariate
+RCA_MULTIVARIATE_MODEL_PATH=/app/artifacts/multivariate-rcaeval-v1/extra_trees.pkl
+```
+
+```powershell
+docker compose up -d --build rca-worker
+```
+
+The adapter requires at least ten aligned healthy observations and two incident
+observations, reuses the same feature extractor, and records the artifact SHA
+in each diagnosis. It uses up to 600 seconds before the detected incident and
+the first 300 seconds after it, bounded by available observations. Missing or
+incompatible artifacts and insufficient windows explicitly fall back to DoWhy,
+which retains its own heuristic fallback. Scores describe relevance; the
+probability field stays null. Raw public data and generated model binaries
+remain local and can be regenerated with the commands above. Use the recorded
+package versions when moving trusted pickle models between environments.
+
 ## Verified real-data snapshot
 
 The results below belong to the earlier heuristic/tabular pipeline. They are
@@ -440,6 +508,9 @@ healthy pre-incident samples and a bounded, acyclic dependency model. The
 deterministic ranker above provides explicit fallback for errors-only or resource
 incidents, unsuitable graphs, missing observations, and cold starts. The
 historical compact tabular champion remains an explicit comparison mode.
+The optional `multivariate` provider uses trained scikit-learn classifiers and
+baseline-relative features across observed metrics, with model identity,
+supporting measurements, and explicit fallback recorded in the same API.
 Transformer/graph-attention code is research scaffolding and is not used by the
 DoWhy integration. No engine consumes prompts or calls an LLM.
 
@@ -454,7 +525,10 @@ Splits are performed by complete experiment run—not by individual telemetry ro
 so adjacent windows from the same fault cannot leak across training and test
 sets. Ranking and calibration metric functions exist; false incidents per healthy
 hour, detection delay, robustness under missing signals, and per-fault-family
-performance remain evaluation requirements, not completed measurements. DoWhy
+performance on live captures remain evaluation requirements. Public case ranking,
+per-fault breakdowns, and controlled latency/detection measurements are now
+reported in the [multivariate benchmark](docs/benchmarks/2026-12-08/RESULTS.md).
+Its short healthy controls do not establish false incidents per healthy hour. DoWhy
 attribution scores are not calibrated probabilities. The existing capture
 acceptance gate selects successful top-3 diagnoses, so its accepted runs alone
 cannot establish an unbiased success rate. Evaluation must retain failed

@@ -140,6 +140,10 @@ class DoWhyRootCauseRanker:
         # Retired experiments must not accumulate indefinitely in a live worker.
         while len(self._history) > 32:
             self._history.popitem(last=False)
+
+    def reset_run(self, run_id: str | None) -> None:
+        self._history.pop(run_id, None)
+
     def replace_historical_observation(
         self, result: AnomalyResult
     ) -> bool:
