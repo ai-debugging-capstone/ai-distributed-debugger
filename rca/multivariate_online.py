@@ -21,12 +21,16 @@ from typing import Any
 from .domain import AnomalyResult, CandidateRanking, EvidenceItem, Incident
 from .dowhy_engine import DoWhyRootCauseRanker
 from .entities import DEFAULT_ROLES, EntityRoles
+from .features import RESOURCE_OBSERVED_FLAGS
 from .graph import DirectedDependencyGraph
 from .ranking import RankerDecision, canonical_node_semantics
 
 LOGGER = logging.getLogger("rca.multivariate_online")
 _FEATURE_VERSION = "service-window-v1"
 _MAX_ARTIFACT_BYTES = 128 * 1024 * 1024
+_MIN_RELEVANCE_MARGIN = 0.03
+_MIN_TELEMETRY_COMPLETENESS = 0.40
+_EXPECTED_SIGNALS = ("span", "metric", "log")
 _SPAN_FEATURES = frozenset({"request_count", "error_count", "error_rate"})
 _LOG_FEATURES = frozenset({"log_count", "log_error_count"})
 
@@ -45,19 +49,26 @@ def _observed_values(result: AnomalyResult) -> dict[str, float]:
     bucket = result.bucket
     values = {}
     span_missing = bucket.missingness.get("span", 0) >= 1 or bucket.value("request_count") <= 0
+    metric_missing = bucket.missingness.get("metric", 0) >= 1
     for name, raw in bucket.features.items():
+        if name in RESOURCE_OBSERVED_FLAGS.values():
+            continue
         if (name in _SPAN_FEATURES or name.startswith("latency_ms_")) and span_missing:
             continue
         if name in _LOG_FEATURES and bucket.missingness.get("log", 0) >= 1:
             continue
-        if (name in {"cpu_percent", "memory_bytes"} or name.startswith("metric.")) and (
-            bucket.missingness.get("metric", 0) >= 1
-        ):
+        if (name in RESOURCE_OBSERVED_FLAGS or name.startswith("metric.")) and metric_missing:
             continue
         try:
             value = float(raw)
         except (TypeError, ValueError):
             continue
+        if name in RESOURCE_OBSERVED_FLAGS:
+            # An older feature bucket's zero could be its SQL/aggregation
+            # default. Prefer missing to inventing a resource measurement.
+            observed = bucket.features.get(RESOURCE_OBSERVED_FLAGS[name])
+            if observed == 0.0 or (observed is None and value == 0.0):
+                continue
         if math.isfinite(value):
             values[str(name)] = value
     return values
@@ -292,18 +303,42 @@ class MultivariateRootCauseRanker:
                 incident, anomalies, graph,
                 f"inference unavailable ({type(error).__name__}): {str(error)[:200]}", top_k,
             )
+        ordering = sorted(zip(rows, scores), key=lambda pair: (-pair[1], pair[0]["candidate_id"]))
+        scored_services = set(windows.services.values())
         current = {
             result.bucket.entity_id: result for result in anomalies
             if result.bucket.run_id == incident.run_id
             and result.bucket.bucket_start == windows.incident_times[-1]
+            and result.bucket.entity_id in scored_services
         }
-        completeness = sum(
-            max(0.0, 1.0-sum(item.bucket.missingness.values())/max(1, len(item.bucket.missingness)))
-            for item in current.values()
-        ) / max(1, len(current))
+        completeness_by_service = {
+            service: sum(
+                1.0 - min(1.0, max(0.0, item.bucket.missingness.get(signal, 1.0)))
+                for signal in _EXPECTED_SIGNALS
+            ) / len(_EXPECTED_SIGNALS)
+            for service, item in current.items()
+        }
+        completeness = sum(completeness_by_service.values()) / len(scored_services)
+        leader = ordering[0][0]["candidate_id"]
+        leader_completeness = completeness_by_service.get(leader, 0.0)
+        margin = float(ordering[0][1] - ordering[1][1]) if len(ordering) > 1 else None
+        reason = None
+        if min(completeness, leader_completeness) < _MIN_TELEMETRY_COMPLETENESS:
+            reason = (
+                f"Telemetry completeness is too low across the ranked services ({completeness:.0%}) "
+                f"or for the leading service ({leader_completeness:.0%}). "
+                f"Both must reach {_MIN_TELEMETRY_COMPLETENESS:.0%}."
+            )
+        elif margin is None:
+            reason = "Only one service could be scored, so there is no competing candidate to compare."
+        elif margin < _MIN_RELEVANCE_MARGIN:
+            reason = (
+                f"The two leading relevance scores differ by {margin:.3f}. "
+                f"A difference of at least {_MIN_RELEVANCE_MARGIN:.2f} is required."
+            )
         context = {
             "provider": "multivariate", "requested_provider": "multivariate",
-            "active_provider": "multivariate", "status": "analyzed",
+            "active_provider": "multivariate", "status": "abstained" if reason else "analyzed",
             "score_kind": "uncalibrated_relevance", "model_name": self._model.name,
             "model_version": self.model_version, "artifact_sha256": self.artifact_sha256,
             "feature_version": FEATURE_VERSION, "feature_count": len(self._model.schema),
@@ -313,8 +348,10 @@ class MultivariateRootCauseRanker:
             "baseline_end": windows.baseline_times[-1].isoformat(),
             "incident_samples": len(windows.incident_times),
             "telemetry_completeness": completeness,
+            "leading_service_completeness": leader_completeness,
+            "relevance_margin": margin,
             "observation_time": windows.incident_times[-1].isoformat(),
-            "reason": "trusted evaluated classifier applied to shared multivariate service features",
+            "reason": reason or "trusted evaluated classifier applied to shared multivariate service features",
             "limitations": [
                 "Relevance scores are uncalibrated and do not prove causation or a failure mechanism.",
                 "Public dataset validation does not establish generalization to this live workload.",
@@ -322,7 +359,6 @@ class MultivariateRootCauseRanker:
             ],
         }
         incident.metadata["analysis"] = context
-        ordering = sorted(zip(rows, scores), key=lambda pair: (-pair[1], pair[0]["candidate_id"]))
         alias_for = {service: alias for alias, service in windows.services.items()}
         rankings = []
         for index, (row, score) in enumerate(ordering[:top_k], start=1):
@@ -346,4 +382,10 @@ class MultivariateRootCauseRanker:
                 ),),
                 model_version=str(self.model_version),
             ))
-        return RankerDecision(tuple(rankings), False, None, completeness)
+        if reason:
+            rankings.append(CandidateRanking(
+                entity_type="system", entity_id="inconclusive", rank=len(rankings) + 1,
+                score=0.0, probability=None, confidence="low", fault_class="insufficient_evidence",
+                evidence_summary=reason, model_version=str(self.model_version),
+            ))
+        return RankerDecision(tuple(rankings), reason is not None, reason, completeness)

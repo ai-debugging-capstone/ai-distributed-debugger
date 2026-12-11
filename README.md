@@ -382,8 +382,12 @@ observations, reuses the same feature extractor, and records the artifact SHA
 in each diagnosis. It uses up to 600 seconds before the detected incident and
 the first 300 seconds after it, bounded by available observations. Missing or
 incompatible artifacts and insufficient windows explicitly fall back to DoWhy,
-which retains its own heuristic fallback. Scores describe relevance; the
-probability field stays null. Raw public data and generated model binaries
+which retains its own heuristic fallback. The dashboard displays raw relevance
+scores. The probability field stays null. The ranker marks a result inconclusive
+when there is only one candidate, the top two relevance scores differ by less than
+0.03, or signal coverage falls below 40% for the leading service or across the
+ranked services. Inconclusive results retain the suspects and offer diagnostic
+guidance. Raw public data and generated model binaries
 remain local and can be regenerated with the commands above. Use the recorded
 package versions when moving trusted pickle models between environments.
 

@@ -12,6 +12,7 @@ from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import ExportLogsSer
 from rca.domain import AnomalyResult, CandidateRanking, EvidenceItem, FeatureBucket, Incident
 from rca.graph import DirectedDependencyGraph
 from rca.incidents import IncidentEvent
+from rca.multivariate_online import MultivariateRootCauseRanker
 from rca.ranking import HeuristicRootCauseRanker
 from rca.worker import RCAWorker, WorkerSettings
 from scripts.dowhy_smoke import latency_fixture
@@ -177,6 +178,76 @@ def test_dowhy_service_error_label_uses_latency_and_preserves_attribution(postgr
     steps = panel_rows(connection, 6, incident)
     assert steps[0]["phase"] == "Advisory runbook"
     assert {row["phase"] for row in steps} >= {"Diagnose", "Remediate if verified", "Verify", "Roll back"}
+
+
+def test_grafana_distinguishes_multivariate_relevance_from_probability(postgres_api):
+    connection = postgres_api.connection
+    incident = open_incident(connection)
+    model_version = "multivariate-extra_trees-sha256:fixture"
+    evidence = EvidenceItem(
+        "multivariate_diagnosis", "checkout", WHEN, "multivariate_relevance", 0.73, None, 0.0, {},
+    )
+    ranked = CandidateRanking(
+        "service", "checkout", 1, 0.73, None, "low", "service_error", "",
+        (evidence,), model_version=model_version,
+    )
+    WORKER._replace_rankings(connection, incident, [ranked])
+
+    [header] = panel_rows(connection, 3, incident)
+    assert "multivariate relevance 0.730 (uncalibrated, not a probability)" in header["detail"]
+    assert "73.0%" not in header["detail"]
+    [suspect] = panel_rows(connection, 9, incident)
+    assert float(suspect["relevance"]) == 0.73
+    assert suspect["score"] is None and suspect["attribution"] is None
+    [finding] = panel_rows(connection, 10, incident)
+    assert finding["finding"] == "Multivariate relevance 0.730 (uncalibrated, not a probability)"
+
+    probability_ranking = replace(ranked, probability=0.62, model_version="heuristic-v1", evidence=())
+    WORKER._replace_rankings(connection, incident, [probability_ranking])
+    [header] = panel_rows(connection, 3, incident)
+    assert "ranking score 62.0%" in header["detail"]
+    [suspect] = panel_rows(connection, 9, incident)
+    assert suspect["score"] == 0.62
+    assert suspect["relevance"] is None and suspect["attribution"] is None
+
+
+def test_multivariate_tie_persists_inconclusive_and_diagnostic_guidance(postgres_api, monkeypatch):
+    class TiedModel:
+        name = "fixture"
+        schema = ("latency_present",)
+
+        def predict_scores(self, rows):
+            return [0.65 for _ in rows]
+
+    connection = postgres_api.connection
+    incident = open_incident(connection)
+    ranker = MultivariateRootCauseRanker(None)
+    monkeypatch.setattr(ranker, "_model", TiedModel())
+    monkeypatch.setattr(ranker, "model_version", "multivariate-fixture")
+    observations = []
+    for offset in range(-12, 2):
+        at = WHEN + timedelta(seconds=10 * offset)
+        for service in ("checkout", "payment"):
+            bucket = FeatureBucket(
+                at, at + timedelta(seconds=10), "service", service, None,
+                {"request_count": 10, "latency_ms_p95": 20 if offset < 0 else 80},
+                missingness={"span": 0, "metric": 1, "log": 0},
+            )
+            observations.append(AnomalyResult(bucket, 0, 0, {}, {}, {}, True))
+    ranker.observe(observations)
+    decision = ranker.rank(incident, observations[-4:], DirectedDependencyGraph())
+    assert decision.abstained
+    WORKER._replace_rankings(connection, incident, decision.rankings, abstained=decision.abstained)
+
+    candidates = postgres_api.client.get(f"/api/v1/incidents/{incident.id}/candidates").json()["items"]
+    assert [(row["entity_type"], row["entity_id"]) for row in candidates][-1] == ("system", "inconclusive")
+    assert all(row["probability"] is None for row in candidates)
+    [diagnosis] = panel_rows(connection, 3, incident)
+    assert diagnosis["headline"] == "Inconclusive diagnosis"
+    assert diagnosis["detail"] == decision.abstention_reason
+    guidance = recommendation(postgres_api, incident)
+    assert guidance["kind"] == "inconclusive_investigation"
+    assert guidance["diagnostic_steps"] and guidance["remediation_steps"] == []
 
 
 def test_live_worker_matches_runbook_on_the_dowhy_smoke_fixture(postgres_api):

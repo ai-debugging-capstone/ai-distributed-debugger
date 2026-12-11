@@ -175,6 +175,42 @@ class MultivariateOnlineTests(unittest.TestCase):
         self.assertNotEqual(self.incident.metadata["analysis"].get("active_provider"), "multivariate")
         self.assertTrue(all(item.model_version != engine.model_version for item in decision.rankings))
 
+    def test_weak_diagnoses_keep_suspects_and_add_an_inconclusive_marker(self):
+        with tempfile.TemporaryDirectory() as folder:
+            artifact = self.fitted(folder)
+            for scores, missingness, expected in (
+                ([0.70, 0.70], None, "leading relevance scores"),
+                ([0.70, 0.72], None, "leading relevance scores"),
+                ([0.10, 0.90], {"span": 0, "metric": 1, "log": 1}, "Telemetry completeness"),
+            ):
+                with self.subTest(scores=scores, missingness=missingness):
+                    current = self.current if missingness is None else [
+                        replace(row, bucket=replace(row.bucket, missingness=missingness))
+                        if row.bucket.entity_id == "payment_db" else row for row in self.current
+                    ]
+                    engine = MultivariateRootCauseRanker(artifact)
+                    engine.observe([*self.healthy, *current])
+                    with patch.object(engine._model, "predict_scores", return_value=scores):
+                        decision = engine.rank(self.incident, current, DirectedDependencyGraph())
+                    self.assertTrue(decision.abstained)
+                    self.assertIn(expected, decision.abstention_reason)
+                    self.assertEqual(self.incident.metadata["analysis"]["status"], "abstained")
+                    self.assertEqual(len(decision.actionable_rankings), 2)
+                    marker = decision.rankings[-1]
+                    self.assertEqual((marker.entity_type, marker.entity_id), ("system", "inconclusive"))
+                    self.assertTrue(all(item.probability is None for item in decision.rankings))
+
+    def test_single_observed_service_cannot_establish_a_lead(self):
+        with tempfile.TemporaryDirectory() as folder:
+            engine = MultivariateRootCauseRanker(self.fitted(folder))
+            current = [row for row in self.current if row.bucket.entity_id == "payment_db"]
+            engine.observe([*self.healthy, *current])
+            with patch.object(engine._model, "predict_scores", return_value=[0.94]):
+                decision = engine.rank(self.incident, current, DirectedDependencyGraph())
+        self.assertTrue(decision.abstained)
+        self.assertIn("Only one service", decision.abstention_reason)
+        self.assertIsNone(self.incident.metadata["analysis"]["relevance_margin"])
+
 
 if __name__ == "__main__":
     unittest.main()

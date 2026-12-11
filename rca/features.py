@@ -29,6 +29,13 @@ STABLE_FEATURES = (
     "log_error_count",
 )
 
+# Persist observation flags with the feature payload. The stable resource
+# columns retain their numeric defaults for existing consumers.
+RESOURCE_OBSERVED_FLAGS = {
+    "cpu_percent": "observed.cpu_percent",
+    "memory_bytes": "observed.memory_bytes",
+}
+
 
 def _as_datetime(value: Any) -> datetime:
     if isinstance(value, datetime):
@@ -264,6 +271,7 @@ def aggregate_feature_buckets(
             "log_error_count": float(acc.log_errors),
             "log_count": float(acc.logs),
         }
+        features.update(dict.fromkeys(RESOURCE_OBSERVED_FLAGS.values(), 0.0))
         for name, values in sorted(acc.metrics.items()):
             mean = statistics.fmean(values)
             features[f"metric.{name}.mean"] = mean
@@ -272,10 +280,10 @@ def aggregate_feature_buckets(
                 features["queue_lag"] = mean
         for name, values in acc.resource_usage.items():
             mean = statistics.fmean(values)
-            if _is_cpu_utilization_metric(name):
-                features["cpu_percent"] = max(features["cpu_percent"], mean)
-            else:
-                features["memory_bytes"] = max(features["memory_bytes"], mean)
+            resource = "cpu_percent" if _is_cpu_utilization_metric(name) else "memory_bytes"
+            features[resource] = max(features[resource], mean)
+            if mean >= 0.0:
+                features[RESOURCE_OBSERVED_FLAGS[resource]] = 1.0
         missingness = {signal: float(signal not in acc.signals) for signal in expected_signals}
         buckets.append(
             FeatureBucket(
