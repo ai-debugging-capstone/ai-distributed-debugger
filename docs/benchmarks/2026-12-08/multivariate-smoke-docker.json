@@ -1,0 +1,76 @@
+{
+  "analysis": {
+    "active_provider": "multivariate",
+    "artifact_sha256": "e6690e11044d954a894e8f2fb48bb11f5324b1dd4fd99629189b004a1f686965",
+    "baseline_end": "2026-01-01T00:13:10+00:00",
+    "baseline_samples": 60,
+    "baseline_start": "2026-01-01T00:03:20+00:00",
+    "fault_class_basis": "observed signal taxonomy; not a trained fault-mechanism prediction",
+    "feature_count": 59,
+    "feature_version": "service-window-v1",
+    "incident_samples": 2,
+    "limitations": [
+      "Relevance scores are uncalibrated and do not prove causation or a failure mechanism.",
+      "Public dataset validation does not establish generalization to this live workload.",
+      "Observed signal shifts describe telemetry, not model-specific causal attributions."
+    ],
+    "model_name": "extra_trees",
+    "model_version": "multivariate-extra_trees-sha256:e6690e11044d",
+    "observation_time": "2026-01-01T00:13:30+00:00",
+    "provider": "multivariate",
+    "reason": "trusted evaluated classifier applied to shared multivariate service features",
+    "requested_provider": "multivariate",
+    "score_kind": "uncalibrated_relevance",
+    "status": "analyzed",
+    "telemetry_completeness": 1.0
+  },
+  "candidates": [
+    {
+      "entity_id": "payment",
+      "model_version": "multivariate-extra_trees-sha256:e6690e11044d",
+      "probability": null,
+      "rank": 1,
+      "score": 0.3491308198715745
+    },
+    {
+      "entity_id": "checkout",
+      "model_version": "multivariate-extra_trees-sha256:e6690e11044d",
+      "probability": null,
+      "rank": 2,
+      "score": 0.0949981717135916
+    },
+    {
+      "entity_id": "frontend",
+      "model_version": "multivariate-extra_trees-sha256:e6690e11044d",
+      "probability": null,
+      "rank": 3,
+      "score": 0.0572957795511299
+    },
+    {
+      "entity_id": "catalog",
+      "model_version": "multivariate-extra_trees-sha256:e6690e11044d",
+      "probability": null,
+      "rank": 4,
+      "score": 0.0001399378670587015
+    },
+    {
+      "entity_id": "postgres",
+      "model_version": "multivariate-extra_trees-sha256:e6690e11044d",
+      "probability": null,
+      "rank": 5,
+      "score": 0.0001399378670587015
+    }
+  ],
+  "case_id": "fae68c8c-5752-5bf0-ad0c-bc017aae2484",
+  "data_source": "controlled_synthetic_online_adapter_smoke",
+  "environment": {
+    "dowhy": "0.14",
+    "numpy": "2.4.6",
+    "pandas": "3.1.2",
+    "scikit-learn": "1.9.1"
+  },
+  "fault_observations_at_detection": 2,
+  "limitations": "One integration case; not an accuracy estimate or a live failure capture.",
+  "model_path": "/app/artifacts/multivariate-rcaeval-v1/extra_trees.pkl",
+  "passed": true
+}

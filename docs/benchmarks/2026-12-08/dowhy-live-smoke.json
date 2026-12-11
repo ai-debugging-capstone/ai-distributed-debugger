@@ -1,0 +1,101 @@
+{
+  "status": "passed",
+  "run_id": "d0af8df2-7dee-4caa-a355-30024a0e7770",
+  "fixture": "synthetic_synchronous_payment_latency",
+  "expected_cause": "payment",
+  "elapsed_seconds": 37.469,
+  "mode": "live",
+  "incident_id": "d3bc471f-9821-5e1c-a476-091be1b6d06c",
+  "analysis": {
+    "reason": "aligned healthy baseline and synchronous latency DAG passed the analysis gates",
+    "signal": "latency_ms_p95",
+    "status": "analyzed",
+    "target": "frontend",
+    "provider": "dowhy-gcm",
+    "score_kind": "causal_attribution",
+    "assumptions": [
+      "Calls in the modeled path are synchronous; dependency latency influences caller latency.",
+      "The observed dependency DAG is correct and relevant common causes are measured.",
+      "Healthy aligned bucket p95 latencies approximate stable additive causal mechanisms."
+    ],
+    "limitations": [
+      "Window-level attribution is conditional on these assumptions, not causal proof.",
+      "Scores are signed anomaly contributions, not calibrated probabilities.",
+      "This engine currently attributes latency only; other mechanisms use the fallback.",
+      "Latency attribution does not establish a specific lock, resource, or code-level failure mechanism."
+    ],
+    "baseline_end": "2026-12-08T17:59:00+00:00",
+    "causal_edges": [
+      [
+        "checkout",
+        "frontend"
+      ],
+      [
+        "payment",
+        "checkout"
+      ]
+    ],
+    "modeled_nodes": [
+      "checkout",
+      "frontend",
+      "payment"
+    ],
+    "baseline_start": "2026-12-08T17:45:50+00:00",
+    "engine_version": "0.14",
+    "active_provider": "dowhy-gcm",
+    "baseline_samples": 80,
+    "max_permutations": 32,
+    "observation_time": "2026-12-08T18:00:00+00:00",
+    "num_distribution_samples": 100
+  },
+  "candidates": [
+    {
+      "id": 25697,
+      "incident_id": "d3bc471f-9821-5e1c-a476-091be1b6d06c",
+      "rank": 1,
+      "entity_type": "service",
+      "entity_id": "payment",
+      "score": 4.498585951842026,
+      "probability": null,
+      "fault_class": "service_error",
+      "confidence": "low",
+      "evidence_summary": "DoWhy latency attribution=4.499 for frontend; latency_ms_p95=144.9 ms vs healthy median=25.23 ms; conditional attribution, not probability",
+      "model_version": "dowhy-gcm-0.14-latency-v1",
+      "created_at": "2026-12-08T18:01:11.493644Z",
+      "online_features": {}
+    },
+    {
+      "id": 25698,
+      "incident_id": "d3bc471f-9821-5e1c-a476-091be1b6d06c",
+      "rank": 2,
+      "entity_type": "service",
+      "entity_id": "frontend",
+      "score": 0.5827512602444134,
+      "probability": null,
+      "fault_class": "service_error",
+      "confidence": "low",
+      "evidence_summary": "DoWhy latency attribution=0.5828 for frontend; latency_ms_p95=189 ms vs healthy median=49.83 ms; conditional attribution, not probability",
+      "model_version": "dowhy-gcm-0.14-latency-v1",
+      "created_at": "2026-12-08T18:01:11.493644Z",
+      "online_features": {}
+    },
+    {
+      "id": 25699,
+      "incident_id": "d3bc471f-9821-5e1c-a476-091be1b6d06c",
+      "rank": 3,
+      "entity_type": "service",
+      "entity_id": "checkout",
+      "score": 0.22196769597263688,
+      "probability": null,
+      "fault_class": "service_error",
+      "confidence": "low",
+      "evidence_summary": "DoWhy latency attribution=0.222 for frontend; latency_ms_p95=172 ms vs healthy median=39.78 ms; conditional attribution, not probability",
+      "model_version": "dowhy-gcm-0.14-latency-v1",
+      "created_at": "2026-12-08T18:01:11.493644Z",
+      "online_features": {}
+    }
+  ],
+  "evidence_count": 3,
+  "graph_edge_count": 44,
+  "recommendation_count": 1
+}

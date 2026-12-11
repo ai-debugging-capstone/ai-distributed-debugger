@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import unittest
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 from rca.domain import FeatureBucket
@@ -11,6 +13,7 @@ from rca.features import (
     robust_z_score,
     score_feature_bucket,
 )
+from rca.multivariate_online import _observed_values
 
 UTC = timezone.utc
 
@@ -71,6 +74,39 @@ class FeatureTests(unittest.TestCase):
             {**base, "metric_name": "process.cpu.percent", "value": 0.95},
         ], [])
         self.assertEqual(bucket.value("cpu_percent"), 0.95)
+
+    def test_multivariate_resource_observations_survive_feature_json_roundtrip(self) -> None:
+        base = {"service_name": "checkout", "time_unix": datetime(2026, 1, 1, tzinfo=UTC),
+                "metric_type": "gauge"}
+        unrelated = {**base, "metric_name": "process.uptime", "value": 55}
+        resource_metrics = [
+            {**base, "metric_name": "process.cpu.utilization", "metric_unit": "1", "value": 0},
+            {**base, "metric_name": "process.memory.usage.bytes", "metric_unit": "By", "value": 0},
+        ]
+        for metrics in ([unrelated], [unrelated, *resource_metrics]):
+            measured = len(metrics) > 1
+            with self.subTest(measured=measured):
+                [bucket] = aggregate_feature_buckets([], metrics, [])
+                self.assertEqual(bucket.missingness["metric"], 0)
+                self.assertEqual(bucket.value("cpu_percent"), 0)
+                self.assertEqual(bucket.value("memory_bytes"), 0)
+                restored = replace(bucket, features=json.loads(json.dumps(bucket.features)))
+                values = _observed_values(score_feature_bucket(restored, []))
+                self.assertEqual(values["metric.process_uptime.mean"], 55)
+                self.assertEqual(values.get("cpu_percent"), 0 if measured else None)
+                self.assertEqual(values.get("memory_bytes"), 0 if measured else None)
+                self.assertFalse(any(name.startswith("observed.") for name in values))
+
+    def test_multivariate_treats_legacy_resource_zero_without_a_flag_as_missing(self) -> None:
+        when = datetime(2026, 1, 1, tzinfo=UTC)
+        bucket = FeatureBucket(
+            when, when + timedelta(seconds=10), "service", "checkout", "legacy",
+            {"cpu_percent": 0, "memory_bytes": 2000, "metric.process_uptime.mean": 55},
+            missingness={"metric": 0},
+        )
+        values = _observed_values(score_feature_bucket(bucket, []))
+        self.assertNotIn("cpu_percent", values)
+        self.assertEqual(values["memory_bytes"], 2000)
 
     def test_robust_score_flags_flat_baseline_departure(self) -> None:
         score, baseline = robust_z_score(100, [10] * 10)

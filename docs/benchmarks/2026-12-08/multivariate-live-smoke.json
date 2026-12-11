@@ -1,0 +1,90 @@
+{
+  "analysis": {
+    "active_provider": "multivariate",
+    "artifact_sha256": "e6690e11044d954a894e8f2fb48bb11f5324b1dd4fd99629189b004a1f686965",
+    "baseline_end": "2026-12-08T18:01:30+00:00",
+    "baseline_samples": 60,
+    "baseline_start": "2026-12-08T17:51:40+00:00",
+    "fault_class_basis": "observed signal taxonomy; not a trained fault-mechanism prediction",
+    "feature_count": 59,
+    "feature_version": "service-window-v1",
+    "incident_samples": 6,
+    "limitations": [
+      "Relevance scores are uncalibrated and do not prove causation or a failure mechanism.",
+      "Public dataset validation does not establish generalization to this live workload.",
+      "Observed signal shifts describe telemetry, not model-specific causal attributions."
+    ],
+    "model_name": "extra_trees",
+    "model_version": "multivariate-extra_trees-sha256:e6690e11044d",
+    "observation_time": "2026-12-08T18:02:30+00:00",
+    "provider": "multivariate",
+    "reason": "trusted evaluated classifier applied to shared multivariate service features",
+    "requested_provider": "multivariate",
+    "score_kind": "uncalibrated_relevance",
+    "status": "analyzed",
+    "telemetry_completeness": 1.0
+  },
+  "candidates": [
+    {
+      "confidence": "low",
+      "created_at": "2026-12-08T18:03:38.124088Z",
+      "entity_id": "payment",
+      "entity_type": "service",
+      "evidence_summary": "extra_trees multivariate relevance=0.1442; 59 predictors, 60 healthy and 6 incident buckets; uncalibrated ranking",
+      "fault_class": "service_error",
+      "id": 25712,
+      "incident_id": "4168de5b-b43f-5866-9958-5a09c155b06a",
+      "model_version": "multivariate-extra_trees-sha256:e6690e11044d",
+      "online_features": {},
+      "probability": null,
+      "rank": 1,
+      "score": 0.14417986355436224
+    },
+    {
+      "confidence": "low",
+      "created_at": "2026-12-08T18:03:38.124088Z",
+      "entity_id": "frontend",
+      "entity_type": "service",
+      "evidence_summary": "extra_trees multivariate relevance=0.07808; 59 predictors, 60 healthy and 6 incident buckets; uncalibrated ranking",
+      "fault_class": "service_error",
+      "id": 25713,
+      "incident_id": "4168de5b-b43f-5866-9958-5a09c155b06a",
+      "model_version": "multivariate-extra_trees-sha256:e6690e11044d",
+      "online_features": {},
+      "probability": null,
+      "rank": 2,
+      "score": 0.07808055057115973
+    },
+    {
+      "confidence": "low",
+      "created_at": "2026-12-08T18:03:38.124088Z",
+      "entity_id": "checkout",
+      "entity_type": "service",
+      "evidence_summary": "extra_trees multivariate relevance=0.07194; 59 predictors, 60 healthy and 6 incident buckets; uncalibrated ranking",
+      "fault_class": "service_error",
+      "id": 25714,
+      "incident_id": "4168de5b-b43f-5866-9958-5a09c155b06a",
+      "model_version": "multivariate-extra_trees-sha256:e6690e11044d",
+      "online_features": {},
+      "probability": null,
+      "rank": 3,
+      "score": 0.07193866531500336
+    }
+  ],
+  "data_source": "controlled_synthetic_online_adapter_smoke",
+  "environment": {
+    "dowhy": "0.14",
+    "numpy": "2.4.6",
+    "pandas": "3.1.0",
+    "scikit-learn": "1.9.1"
+  },
+  "environment_scope": "CLI process; container inference versions may differ in live mode",
+  "evidence_count": 3,
+  "graph_edge_count": 44,
+  "incident_id": "4168de5b-b43f-5866-9958-5a09c155b06a",
+  "limitations": "One integration case; not an accuracy estimate or a live failure capture.",
+  "mode": "live",
+  "passed": true,
+  "recommendation_count": 1,
+  "run_id": "f1bbb05b-6503-437c-9684-ad924aa9d59f"
+}
