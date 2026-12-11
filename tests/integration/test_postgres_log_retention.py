@@ -7,7 +7,11 @@ from uuid import uuid4
 import pytest
 import os
 
-from rca.log_retention import count_eligible_logs, RESERVED_RUN_ID
+from rca.log_retention import (
+    count_eligible_logs,
+    delete_eligible_logs,
+    RESERVED_RUN_ID,
+)
 
 
 pytestmark = pytest.mark.postgres
@@ -83,3 +87,27 @@ def test_log_retention_excludes_active_and_live_telemetry(postgres_api):
     ).fetchone()["total"]
 
     assert total == 7
+    deleted = delete_eligible_logs(
+        database_url, retention_days=30
+    )
+
+    assert deleted == 2
+
+    remaining = connection.execute(
+        "SELECT idempotency_key FROM log_records"
+    ).fetchall()
+
+    remaining_keys = {
+        row["idempotency_key"] for row in remaining
+    }
+
+    assert remaining_keys == {
+        "running-old",
+        "warming-old",
+        "completed-recent",
+        "live-old",
+        "unassigned-old",
+    }
+
+    assert count_eligible_logs(database_url, 30) == 0
+    assert delete_eligible_logs(database_url, 30) == 0

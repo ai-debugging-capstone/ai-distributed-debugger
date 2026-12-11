@@ -140,6 +140,29 @@ class DoWhyRootCauseRanker:
         # Retired experiments must not accumulate indefinitely in a live worker.
         while len(self._history) > 32:
             self._history.popitem(last=False)
+    def replace_historical_observation(
+        self, result: AnomalyResult
+    ) -> bool:
+        """Replace an existing observation without restoring expired history."""
+
+        bucket = result.bucket
+
+        history = self._history.get(bucket.run_id)
+
+        if history is None:
+            return False
+
+        observations = history.get(bucket.bucket_start)
+
+        if observations is None:
+            return False
+
+        if bucket.entity_id not in observations:
+            return False
+
+        observations[bucket.entity_id] = result
+
+        return True
 
     def _prepare(
         self,

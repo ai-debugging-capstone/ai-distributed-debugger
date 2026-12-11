@@ -514,6 +514,34 @@ class StreamingAnomalyScorer:
         del self._history[key][:-self.lookback]
         self._previous_score[key] = result.score
         return result
+    def replace_historical_bucket(
+        self, result: AnomalyResult
+    ) -> bool:
+        """Replace an existing observation without duplicating history."""
+
+        bucket = result.bucket
+
+        key = (
+            bucket.run_id,
+            bucket.entity_type,
+            bucket.entity_id,
+        )
+
+        history = self._history.get(key)
+
+        if not history:
+            return False
+
+        for index, previous in enumerate(history):
+            if previous.bucket_start == bucket.bucket_start:
+                history[index] = bucket
+
+                if index == len(history) - 1:
+                    self._previous_score[key] = result.score
+
+                return True
+
+        return False
 
     def reset_run(self, run_id: str | None) -> None:
         """Forget every entity baseline for one run.

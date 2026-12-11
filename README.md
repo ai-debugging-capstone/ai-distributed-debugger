@@ -524,16 +524,99 @@ docker compose down
 Deleting volumes permanently removes local telemetry, incidents, feedback, and
 dashboard state and is therefore intentionally not part of the normal commands.
 
-Preview log retention without deleting anything. The count covers log records
-older than the retention period that belong to completed or failed experiment
-runs; live telemetry and running experiments are never counted:
-
-```powershell
-docker compose exec rca-worker python -m rca.log_retention --retention-days 30
+### PostgreSQL log retention
+Log retention supports manual and automatic cleanup of
+historical experiment logs.
+| Environment variable | Default |
+|---|---|
+| RCA_LOG_RETENTION_DAYS | 30 |
+| RCA_LOG_RETENTION_ENABLED | false |
+| RCA_LOG_RETENTION_INTERVAL_SECONDS | 86400 |
+Preview eligible logs without deleting anything:
+```bash
+docker compose exec rca-worker python -m rca.log_retention --retention-days 30```
+Delete eligible logs manually:
+```bash
+docker compose exec rca-worker python -m rca.log_retention --retention-days 30 --apply
 ```
+Automatic cleanup can be enabled by setting
+RCA_LOG_RETENTION_ENABLED=true and recreating the worker
+container with the updated configuration.
+Cleanup failures are logged without terminating the worker.
+Only old logs belonging to completed or failed experiments
+are eligible for deletion. Active experiments, live telemetry,
+unassigned logs, and recent records are preserved.
+Automatic deletion is disabled by default. Live and unassigned
+telemetry are not currently covered by the retention policy.
 
-Without `--retention-days` the preview uses `RCA_LOG_RETENTION_DAYS` (default 30).
-Automated cleanup is not implemented.
+### Late-Arriving Log Corrections
+
+The RCA worker supports automatic correction of previously
+processed feature buckets when delayed logs arrive.
+
+The worker compares raw log counts against stored feature
+counts within a configurable historical correction window.
+
+When a discrepancy is detected, the worker:
+
+- Recalculates historical log-derived features.
+- Preserves existing span and metric features.
+- Corrects historical anomaly scores.
+- Recalculates subsequent affected anomaly scores.
+- Updates retained scorer and root cause ranker history.
+- Avoids duplicate feature records and repeated corrections.
+- Protects previously recorded log counts against incomplete
+  raw telemetry reconstruction.
+
+If a processing transaction fails, the worker discards its
+in-memory processing state and reinitializes from committed
+database records during the next processing cycle.
+
+#### Configuration
+
+| Environment variable | Default | Description |
+|---|---|---|
+| RCA_LATE_DATA_WINDOW_SECONDS | 300 | Historical correction window in seconds. Set to 0 to disable. |
+
+#### Limitations
+
+- Automatic historical correction currently targets logs,
+  rather than delayed spans or metrics.
+- Previously issued incident decisions and root cause
+  rankings are not retroactively replayed.
+- Previously empty historical buckets are corrected in the
+  database but are not inserted into established live
+  scorer histories.
+- Corrections depend on available raw telemetry.
+- Failed-cycle recovery uses existing startup restoration
+  logic and does not reconstruct all transient incident state.
+- Count-based detection assumes append-only log ingestion
+  within the correction window.
+
+### Incident recovery across telemetry gaps
+
+The RCA worker distinguishes missing telemetry from
+observed healthy behavior.
+
+- Prolonged telemetry gaps reset anomaly baselines and
+  incident streaks without automatically resolving incidents.
+- Missing telemetry resets consecutive recovery progress.
+- All affected entities must provide non-anomalous
+  observations with sufficient baseline history.
+- Request-driven incidents require observed request
+  traffic before recovery.
+- Extended idle periods do not count as recovery evidence
+  for request-driven incidents.
+- Low-traffic anomaly detection retains its bounded
+  idle-hold behavior.
+
+Active incidents remain open until sufficient recovery
+evidence is observed or an explicit experiment lifecycle
+event resolves them.
+
+Older persisted incidents may not contain request-driven
+entity metadata, limiting traffic-aware recovery
+classification for those incidents.
 
 ## Safety and scope
 
