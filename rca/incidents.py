@@ -258,6 +258,7 @@ class IncidentDetector:
                     "anomaly_times": {
                         entity: self._first_abnormal[(run_id, entity)].isoformat() for entity in confirmed
                     },
+                    "detector": "robust-baseline-v1",
                     "request_driven_entities": sorted(
                         entity
                         for entity in confirmed

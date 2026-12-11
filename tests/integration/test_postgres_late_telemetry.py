@@ -609,6 +609,95 @@ def test_late_correction_preserves_non_log_features(postgres_api):
         assert missingness["metric"] == 1
         assert missingness["log"] == 0
 
+def test_late_correction_preserves_per_service_log_missingness(postgres_api):
+    database_url = postgres_api.database_url
+
+    worker = RCAWorker(
+        WorkerSettings(
+            database_url=database_url,
+            analysis_engine="heuristic",
+        )
+    )
+
+    cutoff = floor_time(datetime.now(timezone.utc), 10)
+    bucket_start = cutoff - timedelta(seconds=60)
+
+    with psycopg.connect(
+        database_url, row_factory=dict_row
+    ) as connection:
+
+        for service in ("checkout", "payment"):
+            connection.execute(
+                """
+                INSERT INTO feature_buckets
+                    (bucket_start, entity_type, entity_id,
+                     request_count, features, missingness)
+                VALUES (
+                    %s, 'service', %s, 100,
+                    '{"request_count": 100,
+                      "log_count": 0,
+                      "log_error_count": 0}'::jsonb,
+                    '{"span": 0, "metric": 1, "log": 1}'::jsonb
+                )
+                """,
+                (bucket_start, service),
+            )
+
+        connection.execute(
+            """
+            INSERT INTO log_records
+                (idempotency_key, service_name,
+                 time_unix, severity_text, severity_number)
+            VALUES (%s, 'checkout', %s, 'ERROR', 17)
+            """,
+            (
+                "late-log-checkout-only",
+                bucket_start + timedelta(seconds=5),
+            ),
+        )
+
+        connection.execute(
+            """
+            INSERT INTO metric_points
+                (idempotency_key, service_name, metric_name,
+                 metric_type, start_time, time_unix,
+                 value, raw)
+            VALUES (
+                'payment-metric-no-logs',
+                'payment',
+                'system.cpu.utilization',
+                'gauge',
+                %s, %s, 0.25,
+                '{"metric":{"unit":"1"}}'
+            )
+            """,
+            (
+                bucket_start,
+                bucket_start + timedelta(seconds=4),
+            ),
+        )
+
+        corrected = worker._rebuild_late_bucket(
+            connection, None, bucket_start
+        )
+
+        by_service = {
+            bucket.entity_id: bucket
+            for bucket in corrected
+        }
+
+        assert set(by_service) == {"checkout", "payment"}
+
+        assert by_service["checkout"].features["log_count"] == 1
+        assert by_service["checkout"].missingness["log"] == 0.0
+
+        assert by_service["payment"].features["log_count"] == 0
+        assert by_service["payment"].missingness["log"] == 1.0
+
+        for bucket in by_service.values():
+            assert bucket.missingness["span"] == 0.0
+            assert bucket.missingness["metric"] == 1.0
+
 def test_late_correction_rescores_subsequent_buckets(postgres_api):
     database_url = postgres_api.database_url
 

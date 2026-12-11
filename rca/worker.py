@@ -826,7 +826,7 @@ class RCAWorker:
                     features=previous_features,
                     missingness={
                         **dict(previous["missingness"] or {}),
-                        "log": 0.0,
+                        "log": bucket.missingness["log"],
                     },
                 )
 
